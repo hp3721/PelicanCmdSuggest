@@ -12,6 +12,9 @@ import com.mojang.brigadier.suggestion.Suggestion;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.brigadier.tree.LiteralCommandNode;
+import java.io.FileDescriptor;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
@@ -27,11 +30,13 @@ public final class PelicanCmdSuggestMod implements ModInitializer {
     public static final String MOD_ID = "pelicancmdsuggest";
     public static final String REQUEST_MARKER = "@@PELICAN_CMD_SUGGEST_REQ_V1@@";
     private static final String RESPONSE_MARKER = "@@PELICAN_CMD_SUGGEST_V1@@";
-    private static final int CHUNK_SIZE = 6_000;
+    private static final int CHUNK_SIZE = 3_000;
     private static final int MAX_REQUEST_LENGTH = 32_768;
     private static final boolean DEBUG_PROTOCOL = Boolean.getBoolean("pelicancmdsuggest.debug");
     private static final Gson GSON = new Gson();
     private static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
+    private static final FileOutputStream TRANSPORT_OUTPUT = new FileOutputStream(FileDescriptor.out);
+    private static final Object TRANSPORT_OUTPUT_LOCK = new Object();
 
     @Override
     public void onInitialize() {
@@ -66,7 +71,7 @@ public final class PelicanCmdSuggestMod implements ModInitializer {
                 requestSuggestions(source, requestId, encodedRequest);
             } catch (RuntimeException exception) {
                 LOGGER.warn("Unable to process Pelican suggestion request {}", requestId, exception);
-                emitError(source, requestId, unwrapMessage(exception));
+                emitError(requestId, unwrapMessage(exception));
             }
         });
         return true;
@@ -78,12 +83,12 @@ public final class PelicanCmdSuggestMod implements ModInitializer {
             String json = new String(Base64.getUrlDecoder().decode(encodedRequest), StandardCharsets.UTF_8);
             request = GSON.fromJson(json, SuggestionRequest.class);
         } catch (RuntimeException exception) {
-            emitError(source, requestId, "Invalid suggestion request");
+            emitError(requestId, "Invalid suggestion request");
             return;
         }
 
         if (request == null || request.value() == null) {
-            emitError(source, requestId, "Invalid suggestion request");
+            emitError(requestId, "Invalid suggestion request");
             return;
         }
 
@@ -104,7 +109,7 @@ public final class PelicanCmdSuggestMod implements ModInitializer {
         // can transiently report cursor 0 for slash-prefixed input; Brigadier's
         // context begins at 1 and throws if queried before that boundary.
         if (parseCursor < 1) {
-            emitEmpty(source, requestId, inputCursor);
+            emitEmpty(requestId, inputCursor);
             return;
         }
 
@@ -149,11 +154,11 @@ public final class PelicanCmdSuggestMod implements ModInitializer {
             source.getServer().execute(() -> {
                 if (throwable != null) {
                     LOGGER.debug("Unable to create command suggestions", throwable);
-                    emitError(source, requestId, unwrapMessage(throwable));
+                    emitError(requestId, unwrapMessage(throwable));
                     return;
                 }
 
-                emitSuggestions(source, requestId, suggestions, responseOffset, translatedUsageStart, responseUsage);
+                emitSuggestions(requestId, suggestions, responseOffset, translatedUsageStart, responseUsage);
             })
         );
     }
@@ -175,7 +180,6 @@ public final class PelicanCmdSuggestMod implements ModInitializer {
     }
 
     private static void emitSuggestions(
-        CommandSourceStack source,
         String requestId,
         Suggestions suggestions,
         int offset,
@@ -208,10 +212,10 @@ public final class PelicanCmdSuggestMod implements ModInitializer {
             entries,
             usage
         );
-        emit(source, requestId, response);
+        emit(requestId, response);
     }
 
-    private static void emitError(CommandSourceStack source, String requestId, String message) {
+    private static void emitError(String requestId, String message) {
         JsonObject response = new JsonObject();
         response.addProperty("requestId", requestId);
         response.addProperty("start", 0);
@@ -220,10 +224,10 @@ public final class PelicanCmdSuggestMod implements ModInitializer {
         response.add("usage", new JsonArray());
         response.add("suggestions", new JsonArray());
         response.addProperty("error", message);
-        emit(source, requestId, response);
+        emit(requestId, response);
     }
 
-    private static void emitEmpty(CommandSourceStack source, String requestId, int cursor) {
+    private static void emitEmpty(String requestId, int cursor) {
         JsonObject response = new JsonObject();
         response.addProperty("requestId", requestId);
         response.addProperty("start", cursor);
@@ -231,10 +235,10 @@ public final class PelicanCmdSuggestMod implements ModInitializer {
         response.addProperty("usageStart", cursor);
         response.add("usage", new JsonArray());
         response.add("suggestions", new JsonArray());
-        emit(source, requestId, response);
+        emit(requestId, response);
     }
 
-    private static void emit(CommandSourceStack source, String requestId, JsonObject response) {
+    private static void emit(String requestId, JsonObject response) {
         String payload = Base64.getUrlEncoder()
             .withoutPadding()
             .encodeToString(GSON.toJson(response).getBytes(StandardCharsets.UTF_8));
@@ -244,7 +248,25 @@ public final class PelicanCmdSuggestMod implements ModInitializer {
             int start = index * CHUNK_SIZE;
             int end = Math.min(start + CHUNK_SIZE, payload.length());
             String frame = RESPONSE_MARKER + requestId + ':' + (index + 1) + '/' + total + ':' + payload.substring(start, end);
-            source.sendSuccess(() -> net.minecraft.network.chat.Component.literal(frame), false);
+            writeTransportFrame(frame);
+        }
+    }
+
+    /**
+     * Writes directly to the process stdout pipe captured by Wings. Using the
+     * command source here would send every response through Log4j and permanently
+     * add the transport payload to Minecraft's latest.log.
+     */
+    private static void writeTransportFrame(String frame) {
+        byte[] bytes = (frame + '\n').getBytes(StandardCharsets.UTF_8);
+
+        synchronized (TRANSPORT_OUTPUT_LOCK) {
+            try {
+                TRANSPORT_OUTPUT.write(bytes);
+                TRANSPORT_OUTPUT.flush();
+            } catch (IOException exception) {
+                LOGGER.warn("Unable to write Pelican suggestion response {}", frame.substring(0, RESPONSE_MARKER.length()), exception);
+            }
         }
     }
 
