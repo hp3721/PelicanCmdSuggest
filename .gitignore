@@ -1,0 +1,6 @@
+.research/
+.gradle/
+**/build/
+node_modules/
+public/build/
+*.zip

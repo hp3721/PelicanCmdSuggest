@@ -1,0 +1,154 @@
+.pelican-cmd-suggest-list {
+    position: fixed;
+    z-index: 100;
+    display: none;
+    overflow: hidden;
+    border: 1px solid rgb(209 213 219);
+    border-radius: 0.25rem;
+    background: rgb(255 255 255 / 98%);
+    box-shadow: 0 12px 30px rgb(0 0 0 / 22%);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+}
+
+.pelican-cmd-suggest-options {
+    width: 100%;
+}
+
+.pelican-cmd-suggest-list[data-visible="true"] {
+    display: block;
+}
+
+.pelican-cmd-suggest-option {
+    display: block;
+    height: 2rem;
+    width: 100%;
+    overflow: hidden;
+    padding: 0.375rem 0.55rem;
+    border: 0;
+    background: transparent;
+    color: rgb(55 65 81);
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.pelican-cmd-suggest-scrollbar {
+    position: absolute;
+    top: 2px;
+    right: 1px;
+    bottom: 2px;
+    display: none;
+    width: 2px;
+    border-radius: 9999px;
+    background: rgb(107 114 128 / 22%);
+    pointer-events: none;
+}
+
+.pelican-cmd-suggest-scrollbar[data-visible="true"] {
+    display: block;
+}
+
+.pelican-cmd-suggest-scrollbar-thumb {
+    position: absolute;
+    right: 0;
+    width: 2px;
+    border-radius: inherit;
+    background: rgb(75 85 99 / 78%);
+    opacity: 0;
+    transition: opacity 120ms ease;
+}
+
+.pelican-cmd-suggest-list:hover .pelican-cmd-suggest-scrollbar-thumb {
+    opacity: 1;
+}
+
+.pelican-cmd-suggest-usage {
+    position: fixed;
+    z-index: 101;
+    display: none;
+    overflow: hidden;
+    border: 1px solid rgb(209 213 219);
+    border-radius: 0.25rem;
+    background: rgb(255 255 255 / 98%);
+    box-shadow: 0 8px 20px rgb(0 0 0 / 18%);
+    color: rgb(55 65 81);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    pointer-events: none;
+}
+
+.pelican-cmd-suggest-usage[data-visible="true"] {
+    display: block;
+}
+
+.pelican-cmd-suggest-usage-line {
+    height: 2rem;
+    overflow: hidden;
+    padding: 0.375rem 0.55rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pelican-cmd-suggest-option:hover,
+.pelican-cmd-suggest-option[aria-selected="true"] {
+    background: rgb(245 158 11 / 18%);
+    color: rgb(146 64 14);
+}
+
+.pelican-cmd-suggest-inline {
+    position: fixed;
+    z-index: 99;
+    display: none;
+    overflow: hidden;
+    pointer-events: none;
+    white-space: pre;
+}
+
+.pelican-cmd-suggest-inline[data-visible="true"] {
+    display: block;
+}
+
+.pelican-cmd-suggest-inline-prefix {
+    color: transparent;
+}
+
+.pelican-cmd-suggest-inline-suffix {
+    color: rgb(107 114 128 / 72%);
+}
+
+.dark .pelican-cmd-suggest-list {
+    border-color: rgb(75 85 99);
+    background: rgb(17 24 39 / 98%);
+}
+
+.dark .pelican-cmd-suggest-usage {
+    border-color: rgb(75 85 99);
+    background: rgb(17 24 39 / 98%);
+    color: rgb(209 213 219);
+}
+
+.dark .pelican-cmd-suggest-option {
+    color: rgb(209 213 219);
+}
+
+.dark .pelican-cmd-suggest-scrollbar {
+    background: rgb(156 163 175 / 24%);
+}
+
+.dark .pelican-cmd-suggest-scrollbar-thumb {
+    background: rgb(209 213 219 / 72%);
+}
+
+.dark .pelican-cmd-suggest-option:hover,
+.dark .pelican-cmd-suggest-option[aria-selected="true"] {
+    background: rgb(250 204 21 / 20%);
+    color: rgb(253 224 71);
+}
+
+.dark .pelican-cmd-suggest-inline-suffix {
+    color: rgb(156 163 175 / 72%);
+}

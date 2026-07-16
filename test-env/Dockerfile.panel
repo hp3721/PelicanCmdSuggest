@@ -1,0 +1,4 @@
+FROM ghcr.io/pelican-dev/panel:latest
+
+COPY --chown=www-data:www-data pelican-cmd-suggest /var/www/html/plugins/pelican-cmd-suggest
+

@@ -1,0 +1,109 @@
+name: pelican-cmd-suggest-test
+
+x-panel-environment: &panel-environment
+  APP_ENV: local
+  APP_DEBUG: "true"
+  APP_URL: http://localhost:8088
+  APP_INSTALLED: "true"
+  APP_KEY: 0123456789abcdef0123456789abcdef
+  BEHIND_PROXY: "true"
+  CACHE_STORE: redis
+  SESSION_DRIVER: redis
+  QUEUE_CONNECTION: redis
+  REDIS_HOST: cache
+  DB_CONNECTION: mariadb
+  DB_HOST: database
+  DB_PORT: "3306"
+  DB_DATABASE: panel
+  DB_USERNAME: pelican
+  DB_PASSWORD: pelican-test-password
+  MAIL_DRIVER: log
+  XDG_DATA_HOME: /pelican-data
+
+services:
+  database:
+    image: mariadb:10.11
+    restart: unless-stopped
+    command: --default-authentication-plugin=mysql_native_password
+    environment:
+      MYSQL_DATABASE: panel
+      MYSQL_USER: pelican
+      MYSQL_PASSWORD: pelican-test-password
+      MYSQL_ROOT_PASSWORD: pelican-test-root-password
+    volumes:
+      - database:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  cache:
+    image: redis:alpine
+    restart: unless-stopped
+    volumes:
+      - cache:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  panel:
+    build:
+      context: ..
+      dockerfile: test-env/Dockerfile.panel
+    restart: unless-stopped
+    environment: *panel-environment
+    depends_on:
+      database:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8088:80"
+      - "127.0.0.1:8089:8089"
+      - "127.0.0.1:2022:2022"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - panel-data:/pelican-data
+      - panel-logs:/var/www/html/storage/logs
+      - ./panel.env:/pelican-data/.env:ro
+      - ./configure-wings.php:/test-env/configure-wings.php:ro
+      - wings-config:/wings-config
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1/up"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  wings:
+    image: ghcr.io/pelican-dev/wings:latest
+    profiles: ["wings"]
+    restart: unless-stopped
+    network_mode: "service:panel"
+    depends_on:
+      panel:
+        condition: service_healthy
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - wings-config:/etc/pelican
+      - wings-config:/var/lib/docker/volumes/pelican-cmd-suggest-test-wings-config/_data
+      # Wings gives this absolute path to the Docker daemon when it creates
+      # game-server containers. Matching Docker Desktop's named-volume path
+      # makes those sibling-container bind mounts work on Windows.
+      - wings-data:/var/lib/docker/volumes/pelican-cmd-suggest-test-wings-data/_data
+      - wings-tmp:/var/lib/docker/volumes/pelican-cmd-suggest-test-wings-tmp/_data
+
+volumes:
+  database:
+  cache:
+  panel-data:
+  panel-logs:
+  wings-config:
+    name: pelican-cmd-suggest-test-wings-config
+  wings-tmp:
+    name: pelican-cmd-suggest-test-wings-tmp
+  wings-data:
+    name: pelican-cmd-suggest-test-wings-data
