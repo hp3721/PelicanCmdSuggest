@@ -26,7 +26,7 @@ cd fabric-mod
 .\gradlew.bat build
 ```
 
-Copy the shortest JAR from `fabric-mod/build/libs` into the Minecraft server's `mods` directory. Fabric API must also be installed on the server.
+Copy the shortest JAR from `fabric-mod/build/libs` into the Minecraft server's `mods` directory. Keep its `pelican-cmd-suggest*.jar` filename so the Panel plugin can detect it. Fabric API must also be installed on the server.
 
 ### Pelican plugin
 
@@ -41,6 +41,7 @@ Select **Pelican Command Suggestions**. Pelican's installer rebuilds the Vite as
 
 ## Behavior
 
+- The Panel assets load only on a Minecraft-tagged server console when a `pelican-cmd-suggest*.jar` file exists in `mods`.
 - Suggestions refresh while typing and use the current caret position.
 - Up/Down changes the selected completion while the list is open.
 - Tab applies the selected completion.
