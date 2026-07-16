@@ -4,8 +4,9 @@
             return;
         }
 
-        const responseMarker = '@@PELICAN_CMD_SUGGEST_V1@@';
-        const requestMarker = '@@PELICAN_CMD_SUGGEST_REQ_V1@@';
+        const markerPrefix = String.fromCharCode(64).repeat(2);
+        const responseMarker = `${markerPrefix}PELICAN_CMD_SUGGEST_V1${markerPrefix}`;
+        const requestMarker = `${markerPrefix}PELICAN_CMD_SUGGEST_REQ_V1${markerPrefix}`;
         const nativeWebSocket = window.WebSocket;
         const state = window.__pelicanCmdSuggestBridge = {
             requestMarker,
@@ -31,7 +32,7 @@
 
             const frames = [];
             const visibleLines = [];
-            const expression = /@@PELICAN_CMD_SUGGEST_V1@@([A-Za-z0-9_-]+):(\d+)\/(\d+):([A-Za-z0-9_-]*)/g;
+            const expression = new RegExp(`${responseMarker}([A-Za-z0-9_-]+):(\\d+)\\/(\\d+):([A-Za-z0-9_-]*)`, 'g');
             const lines = message.args[0].split(/\r?\n/);
 
             for (const line of lines) {
