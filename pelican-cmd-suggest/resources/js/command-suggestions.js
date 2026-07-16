@@ -1,3 +1,10 @@
+import {
+    decodeBase64Url,
+    encodeBase64Url,
+    requestKey,
+    ResponseAssembler,
+} from './suggestion-protocol.js';
+
 const REQUEST_DELAY_MS = 90;
 const RESPONSE_TIMEOUT_MS = 10_000;
 const MAX_VISIBLE_SUGGESTIONS = 10;
@@ -8,25 +15,6 @@ const bridge = window.__pelicanCmdSuggestBridge;
 let controller = null;
 let currentSocket = bridge?.sockets?.findLast((socket) => socket.readyState === WebSocket.OPEN) ?? null;
 let requestSequence = 0;
-
-function encodeBase64Url(value) {
-    const bytes = new TextEncoder().encode(value);
-    let binary = '';
-
-    for (const byte of bytes) {
-        binary += String.fromCharCode(byte);
-    }
-
-    return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '') || '-';
-}
-
-function decodeBase64Url(value) {
-    const normalized = value.replaceAll('-', '+').replaceAll('_', '/');
-    const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=');
-    const binary = atob(padded);
-    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-    return new TextDecoder().decode(bytes);
-}
 
 function nextRequestId() {
     requestSequence = (requestSequence + 1) % Number.MAX_SAFE_INTEGER;
@@ -58,8 +46,7 @@ class SuggestionController {
         this.resultKey = null;
         this.resultValue = '';
         this.resultCursor = 0;
-        this.parts = new Map();
-        this.totalParts = 0;
+        this.responseAssembler = new ResponseAssembler();
         this.allSuggestions = [];
         this.suggestions = [];
         this.usage = [];
@@ -202,15 +189,15 @@ class SuggestionController {
             return;
         }
 
-        const requestKey = `${this.input.value}\u0000${cursor}`;
+        const currentRequestKey = requestKey(this.input.value, cursor);
         clearTimeout(this.requestTimer);
 
-        if (!force && requestKey === this.resultKey) {
+        if (!force && currentRequestKey === this.resultKey) {
             this.render();
             return;
         }
 
-        if (!force && requestKey === this.lastRequestKey && this.requestId !== null) {
+        if (!force && currentRequestKey === this.lastRequestKey && this.requestId !== null) {
             this.keepCurrentResultsVisible();
             return;
         }
@@ -218,30 +205,29 @@ class SuggestionController {
         if (!this.keepCurrentResultsVisible()) {
             this.hide();
         }
-        this.requestTimer = setTimeout(() => this.request(requestKey, { force }), REQUEST_DELAY_MS);
+        this.requestTimer = setTimeout(() => this.request(currentRequestKey, { force }), REQUEST_DELAY_MS);
     }
 
-    request(requestKey, { force = false } = {}) {
+    request(expectedRequestKey, { force = false } = {}) {
         const socket = findSocket();
         if (!socket || this.input.value.trim() === '') {
             return;
         }
 
         const cursor = this.input.selectionStart ?? this.input.value.length;
-        const currentKey = `${this.input.value}\u0000${cursor}`;
+        const currentKey = requestKey(this.input.value, cursor);
         if (
-            currentKey !== requestKey
+            currentKey !== expectedRequestKey
             || (!force && currentKey === this.lastRequestKey && this.requestId !== null)
         ) {
             return;
         }
 
-        this.lastRequestKey = requestKey;
+        this.lastRequestKey = expectedRequestKey;
         this.requestId = nextRequestId();
         this.requestValue = this.input.value;
         this.requestCursor = cursor;
-        this.parts.clear();
-        this.totalParts = 0;
+        this.responseAssembler.clear();
         clearTimeout(this.responseTimer);
 
         const payload = encodeBase64Url(JSON.stringify({
@@ -255,35 +241,20 @@ class SuggestionController {
         }));
 
         this.responseTimer = setTimeout(() => {
-            this.parts.clear();
+            this.responseAssembler.clear();
             this.requestId = null;
             this.lastRequestKey = null;
         }, RESPONSE_TIMEOUT_MS);
     }
 
     acceptFrame(frame) {
-        if (frame.requestId !== this.requestId || frame.part < 1 || frame.total < 1 || frame.part > frame.total) {
+        const encoded = this.responseAssembler.accept(frame, this.requestId);
+
+        if (encoded === null) {
             return;
-        }
-
-        this.totalParts = frame.total;
-        this.parts.set(frame.part, frame.payload);
-
-        if (this.parts.size !== this.totalParts) {
-            return;
-        }
-
-        let encoded = '';
-        for (let part = 1; part <= this.totalParts; part += 1) {
-            if (!this.parts.has(part)) {
-                return;
-            }
-            encoded += this.parts.get(part);
         }
 
         clearTimeout(this.responseTimer);
-        this.parts.clear();
-
         try {
             const response = JSON.parse(decodeBase64Url(encoded));
             if (
@@ -296,7 +267,7 @@ class SuggestionController {
                 return;
             }
 
-            this.resultKey = `${this.requestValue}\u0000${this.requestCursor}`;
+            this.resultKey = requestKey(this.requestValue, this.requestCursor);
             this.resultValue = this.requestValue;
             this.resultCursor = this.requestCursor;
             this.requestId = null;
@@ -766,7 +737,7 @@ class SuggestionController {
         clearTimeout(this.responseTimer);
         clearTimeout(this.blurTimer);
         cancelAnimationFrame(this.caretFrame);
-        this.parts.clear();
+        this.responseAssembler.clear();
         this.requestId = null;
         this.lastRequestKey = null;
     }
