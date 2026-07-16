@@ -3,7 +3,7 @@ export function clamp(value, minimum, maximum) {
 }
 
 export function commandRoot(value) {
-    return value.trimStart().split(/\s/, 1)[0] ?? '';
+    return value.trimStart().split(/\s/, 1)[0];
 }
 
 export function sortSuggestions(suggestions, value, cursor) {

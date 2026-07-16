@@ -149,7 +149,7 @@ export class SuggestionView {
         return this.measureContext.measureText(text).width;
     }
 
-    contentWidth(lines, element, horizontalPadding = 24) {
+    contentWidth(lines, element, horizontalPadding) {
         const widest = Math.max(0, ...lines.map((line) => this.textWidth(line, element)));
         return Math.ceil(widest + horizontalPadding);
     }
@@ -227,7 +227,7 @@ export class SuggestionView {
         const suggestion = this.model.suggestions[this.model.selected];
         const cursor = this.input.selectionStart ?? this.input.value.length;
         const applied = suggestion
-            ? applySuggestion(this.model.originalValue, this.model.range, suggestion)
+            ? applySuggestion(this.model.resultValue, this.model.range, suggestion)
             : '';
 
         if (
@@ -260,7 +260,6 @@ export class SuggestionView {
         this.inline.style.font = style.font;
         this.inline.style.letterSpacing = style.letterSpacing;
         this.inline.style.lineHeight = style.lineHeight;
-        this.inlineContent.style.display = 'inline-block';
         this.inlineContent.style.transform = `translateX(${-this.input.scrollLeft}px)`;
         this.inlinePrefix.textContent = this.input.value;
         this.inlineSuffix.textContent = suffix;

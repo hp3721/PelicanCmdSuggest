@@ -137,6 +137,10 @@
     display: block;
 }
 
+.pelican-cmd-suggest-inline-content {
+    display: inline-block;
+}
+
 .pelican-cmd-suggest-inline-prefix {
     color: transparent;
 }
@@ -145,11 +149,7 @@
     color: rgb(107 114 128 / 72%);
 }
 
-.dark .pelican-cmd-suggest-list {
-    border-color: rgb(75 85 99);
-    background: rgb(17 24 39 / 98%);
-}
-
+.dark .pelican-cmd-suggest-list,
 .dark .pelican-cmd-suggest-usage {
     border-color: rgb(75 85 99);
     background: rgb(17 24 39 / 98%);

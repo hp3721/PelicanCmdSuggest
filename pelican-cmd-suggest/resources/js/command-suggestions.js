@@ -56,7 +56,6 @@ class SuggestionController {
         this.usageStart = 0;
         this.selected = 0;
         this.offset = 0;
-        this.originalValue = '';
         this.requestValue = '';
         this.requestCursor = 0;
         this.tabCycles = false;
@@ -240,7 +239,6 @@ class SuggestionController {
             this.resultCursor = this.requestCursor;
             this.requestId = null;
             this.lastRequestKey = null;
-            this.originalValue = this.requestValue;
             this.range = {
                 start: Number(response.start) || 0,
                 length: Number(response.length) || 0,
@@ -323,7 +321,6 @@ class SuggestionController {
         );
         this.view.render({
             offset: this.offset,
-            originalValue: this.originalValue,
             range: this.range,
             resultCursor: this.resultCursor,
             resultValue: this.resultValue,
@@ -335,7 +332,7 @@ class SuggestionController {
     }
 
     apply(suggestion) {
-        return applySuggestion(this.originalValue, this.range, suggestion);
+        return applySuggestion(this.resultValue, this.range, suggestion);
     }
 
     useSuggestion() {
