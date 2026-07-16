@@ -1,4 +1,3 @@
-const REQUEST_MARKER = '@@PELICAN_CMD_SUGGEST_REQ_V1@@';
 const REQUEST_DELAY_MS = 90;
 const RESPONSE_TIMEOUT_MS = 10_000;
 const MAX_VISIBLE_SUGGESTIONS = 10;
@@ -180,8 +179,6 @@ class SuggestionController {
         document.addEventListener('pointerdown', this.onDocumentPointerDown, true);
         window.addEventListener('resize', this.onViewportChange);
         window.addEventListener('scroll', this.onViewportChange, true);
-
-        input.dataset.pelicanCmdSuggest = 'attached';
     }
 
     scheduleRequest({ force = false } = {}) {
@@ -254,7 +251,7 @@ class SuggestionController {
 
         socket.send(JSON.stringify({
             event: 'send command',
-            args: [`${REQUEST_MARKER}${this.requestId}:${payload}`],
+            args: [`${bridge.requestMarker}${this.requestId}:${payload}`],
         }));
 
         this.responseTimer = setTimeout(() => {
@@ -804,7 +801,6 @@ class SuggestionController {
         document.removeEventListener('pointerdown', this.onDocumentPointerDown, true);
         window.removeEventListener('resize', this.onViewportChange);
         window.removeEventListener('scroll', this.onViewportChange, true);
-        delete this.input.dataset.pelicanCmdSuggest;
         this.list.remove();
         this.usageBox.remove();
         this.inline.remove();

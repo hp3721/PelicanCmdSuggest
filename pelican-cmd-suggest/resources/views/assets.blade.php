@@ -6,10 +6,8 @@
 
         const responseMarker = '@@PELICAN_CMD_SUGGEST_V1@@';
         const requestMarker = '@@PELICAN_CMD_SUGGEST_REQ_V1@@';
-        const legacyCommand = 'pelicancmdsuggest:complete ';
         const nativeWebSocket = window.WebSocket;
         const state = window.__pelicanCmdSuggestBridge = {
-            responseMarker,
             requestMarker,
             sockets: [],
         };
@@ -34,8 +32,9 @@
             const frames = [];
             const visibleLines = [];
             const expression = /@@PELICAN_CMD_SUGGEST_V1@@([A-Za-z0-9_-]+):(\d+)\/(\d+):([A-Za-z0-9_-]*)/g;
+            const lines = message.args[0].split(/\r?\n/);
 
-            for (const line of message.args[0].split(/\r?\n/)) {
+            for (const line of lines) {
                 const matches = [...line.matchAll(expression)];
                 for (const match of matches) {
                     frames.push({
@@ -49,13 +48,12 @@
                 if (
                     matches.length === 0
                     && !line.includes(requestMarker)
-                    && !line.includes(legacyCommand)
                 ) {
                     visibleLines.push(line);
                 }
             }
 
-            if (frames.length === 0 && visibleLines.length === message.args[0].split(/\r?\n/).length) {
+            if (frames.length === 0 && visibleLines.length === lines.length) {
                 return;
             }
 
@@ -63,7 +61,7 @@
 
             if (frames.length > 0) {
                 window.dispatchEvent(new CustomEvent('pelican-cmd-suggest:frames', {
-                    detail: { socket, frames },
+                    detail: { frames },
                 }));
             }
 
