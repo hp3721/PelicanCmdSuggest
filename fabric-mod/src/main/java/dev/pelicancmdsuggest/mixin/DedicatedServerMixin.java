@@ -1,6 +1,6 @@
 package dev.pelicancmdsuggest.mixin;
 
-import dev.pelicancmdsuggest.PelicanCmdSuggestMod;
+import dev.pelicancmdsuggest.ConsoleSuggestionBridge;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.server.dedicated.DedicatedServer;
 import org.spongepowered.asm.mixin.Mixin;
@@ -16,7 +16,7 @@ public abstract class DedicatedServerMixin {
         CommandSourceStack source,
         CallbackInfo callback
     ) {
-        if (PelicanCmdSuggestMod.handleConsoleInput((DedicatedServer) (Object) this, source, input)) {
+        if (ConsoleSuggestionBridge.handle((DedicatedServer) (Object) this, source, input)) {
             callback.cancel();
         }
     }
