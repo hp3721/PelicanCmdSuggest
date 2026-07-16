@@ -56,8 +56,12 @@ class SuggestionController {
         this.blurTimer = null;
         this.caretFrame = null;
         this.lastRequestKey = null;
+        this.resultKey = null;
+        this.resultValue = '';
+        this.resultCursor = 0;
         this.parts = new Map();
         this.totalParts = 0;
+        this.allSuggestions = [];
         this.suggestions = [];
         this.usage = [];
         this.range = { start: 0, length: 0 };
@@ -65,6 +69,11 @@ class SuggestionController {
         this.selected = 0;
         this.offset = 0;
         this.originalValue = '';
+        this.requestValue = '';
+        this.requestCursor = 0;
+        this.tabCycles = false;
+        this.suppressInputRequest = false;
+        this.scrollDrag = null;
         this.destroyed = false;
         this.measureContext = document.createElement('canvas').getContext('2d');
 
@@ -79,6 +88,7 @@ class SuggestionController {
         this.scrollbar = document.createElement('div');
         this.scrollbar.className = 'pelican-cmd-suggest-scrollbar';
         this.scrollbar.dataset.visible = 'false';
+        this.scrollbar.dataset.dragging = 'false';
         this.scrollbar.setAttribute('aria-hidden', 'true');
 
         this.scrollbarThumb = document.createElement('div');
@@ -100,31 +110,53 @@ class SuggestionController {
 
         document.body.append(this.list, this.usageBox, this.inline);
 
-        this.onInput = () => this.scheduleRequest();
-        this.onCaretChange = () => this.scheduleRequest();
+        this.onInput = () => {
+            if (this.suppressInputRequest) {
+                return;
+            }
+            this.tabCycles = false;
+            this.scheduleRequest();
+        };
+        this.onCaretChange = () => {
+            this.tabCycles = false;
+            this.scheduleRequest();
+        };
         this.onFocus = () => {
+            this.tabCycles = false;
             clearTimeout(this.blurTimer);
             cancelAnimationFrame(this.caretFrame);
             this.caretFrame = requestAnimationFrame(() => this.scheduleRequest({ force: true }));
         };
         this.onPointerUp = () => {
+            this.tabCycles = false;
             clearTimeout(this.blurTimer);
             cancelAnimationFrame(this.caretFrame);
-            this.caretFrame = requestAnimationFrame(() => this.scheduleRequest({ force: true }));
+            this.caretFrame = requestAnimationFrame(() => this.scheduleRequest({
+                force: !this.hasVisibleResults(),
+            }));
         };
         this.onKeyUp = (event) => {
             if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+                this.tabCycles = false;
                 this.scheduleRequest();
             }
         };
         this.onInputScroll = () => this.renderInline();
         this.onListWheel = (event) => this.handleWheel(event);
+        this.onListPointerMove = (event) => this.handlePointerMove(event);
+        this.onScrollbarPointerDown = (event) => this.beginScrollbarDrag(event);
+        this.onScrollbarPointerMove = (event) => this.dragScrollbar(event);
+        this.onScrollbarPointerUp = (event) => this.endScrollbarDrag(event);
+        this.onScrollbarLostPointerCapture = (event) => this.clearScrollbarDrag(event);
+        this.onDocumentPointerDown = (event) => {
+            if (event.target !== this.input && !this.list.contains(event.target)) {
+                this.hide();
+            }
+        };
         this.onBlur = () => {
             clearTimeout(this.blurTimer);
             this.blurTimer = setTimeout(() => {
-            if (!this.list.matches(':hover')) {
                 this.hide();
-            }
             }, 100);
         };
         this.onKeyDown = (event) => this.handleKeyDown(event);
@@ -139,6 +171,13 @@ class SuggestionController {
         input.addEventListener('blur', this.onBlur);
         input.addEventListener('keydown', this.onKeyDown, true);
         this.list.addEventListener('wheel', this.onListWheel, { passive: false });
+        this.list.addEventListener('pointermove', this.onListPointerMove);
+        this.scrollbarThumb.addEventListener('pointerdown', this.onScrollbarPointerDown);
+        this.scrollbarThumb.addEventListener('lostpointercapture', this.onScrollbarLostPointerCapture);
+        document.addEventListener('pointermove', this.onScrollbarPointerMove, true);
+        document.addEventListener('pointerup', this.onScrollbarPointerUp, true);
+        document.addEventListener('pointercancel', this.onScrollbarPointerUp, true);
+        document.addEventListener('pointerdown', this.onDocumentPointerDown, true);
         window.addEventListener('resize', this.onViewportChange);
         window.addEventListener('scroll', this.onViewportChange, true);
 
@@ -159,13 +198,29 @@ class SuggestionController {
         }
 
         const cursor = this.input.selectionStart ?? this.input.value.length;
-        const requestKey = `${this.input.value}\u0000${cursor}`;
-        if (!force && requestKey === this.lastRequestKey) {
+        if (this.input.value.startsWith('/') && cursor < 1) {
+            clearTimeout(this.requestTimer);
+            this.hide();
+            this.lastRequestKey = null;
             return;
         }
 
+        const requestKey = `${this.input.value}\u0000${cursor}`;
         clearTimeout(this.requestTimer);
-        this.hide();
+
+        if (!force && requestKey === this.resultKey) {
+            this.render();
+            return;
+        }
+
+        if (!force && requestKey === this.lastRequestKey && this.requestId !== null) {
+            this.keepCurrentResultsVisible();
+            return;
+        }
+
+        if (!this.keepCurrentResultsVisible()) {
+            this.hide();
+        }
         this.requestTimer = setTimeout(() => this.request(requestKey, { force }), REQUEST_DELAY_MS);
     }
 
@@ -177,20 +232,24 @@ class SuggestionController {
 
         const cursor = this.input.selectionStart ?? this.input.value.length;
         const currentKey = `${this.input.value}\u0000${cursor}`;
-        if (currentKey !== requestKey || (!force && currentKey === this.lastRequestKey)) {
+        if (
+            currentKey !== requestKey
+            || (!force && currentKey === this.lastRequestKey && this.requestId !== null)
+        ) {
             return;
         }
 
         this.lastRequestKey = requestKey;
         this.requestId = nextRequestId();
-        this.originalValue = this.input.value;
+        this.requestValue = this.input.value;
+        this.requestCursor = cursor;
         this.parts.clear();
         this.totalParts = 0;
         clearTimeout(this.responseTimer);
 
         const payload = encodeBase64Url(JSON.stringify({
-            value: this.originalValue,
-            cursor,
+            value: this.requestValue,
+            cursor: this.requestCursor,
         }));
 
         socket.send(JSON.stringify({
@@ -201,6 +260,7 @@ class SuggestionController {
         this.responseTimer = setTimeout(() => {
             this.parts.clear();
             this.requestId = null;
+            this.lastRequestKey = null;
         }, RESPONSE_TIMEOUT_MS);
     }
 
@@ -229,10 +289,22 @@ class SuggestionController {
 
         try {
             const response = JSON.parse(decodeBase64Url(encoded));
-            if (response.requestId !== this.requestId || this.input.value !== this.originalValue) {
+            if (
+                response.requestId !== this.requestId
+                || this.input.value !== this.requestValue
+                || (this.input.selectionStart ?? this.input.value.length) !== this.requestCursor
+            ) {
+                this.requestId = null;
+                this.lastRequestKey = null;
                 return;
             }
 
+            this.resultKey = `${this.requestValue}\u0000${this.requestCursor}`;
+            this.resultValue = this.requestValue;
+            this.resultCursor = this.requestCursor;
+            this.requestId = null;
+            this.lastRequestKey = null;
+            this.originalValue = this.requestValue;
             this.range = {
                 start: Number(response.start) || 0,
                 length: Number(response.length) || 0,
@@ -241,11 +313,15 @@ class SuggestionController {
             this.usage = Array.isArray(response.usage)
                 ? response.usage.filter((line) => typeof line === 'string' && line !== '')
                 : [];
-            this.suggestions = this.sortSuggestions(Array.isArray(response.suggestions) ? response.suggestions : []);
+            this.allSuggestions = this.sortSuggestions(Array.isArray(response.suggestions) ? response.suggestions : []);
+            this.suggestions = this.allSuggestions;
             this.selected = 0;
             this.offset = 0;
+            this.tabCycles = false;
             this.render();
         } catch {
+            this.requestId = null;
+            this.lastRequestKey = null;
             this.hide();
         }
     }
@@ -264,6 +340,59 @@ class SuggestionController {
                 const rightExact = rightText.startsWith(lastWord) || rightText.startsWith(`minecraft:${lastWord}`);
                 return Number(rightExact) - Number(leftExact);
             });
+    }
+
+    hasVisibleResults() {
+        return this.list.dataset.visible === 'true' || this.usageBox.dataset.visible === 'true';
+    }
+
+    commandRoot(value) {
+        return value.trimStart().split(/\s/, 1)[0] ?? '';
+    }
+
+    keepCurrentResultsVisible() {
+        if (this.keepCompatibleSuggestionsVisible()) {
+            return true;
+        }
+
+        if (
+            this.usageBox.dataset.visible === 'true'
+            && this.usage.length > 0
+            && this.commandRoot(this.input.value) === this.commandRoot(this.resultValue)
+        ) {
+            this.position();
+            return true;
+        }
+
+        return false;
+    }
+
+    keepCompatibleSuggestionsVisible() {
+        if (
+            this.list.dataset.visible !== 'true'
+            || this.allSuggestions.length === 0
+            || this.resultCursor !== this.resultValue.length
+            || (this.input.selectionStart ?? this.input.value.length) !== this.input.value.length
+        ) {
+            return false;
+        }
+
+        const selectedSuggestion = this.suggestions[this.selected];
+        const compatible = this.allSuggestions.filter((suggestion) => this.apply(suggestion).startsWith(this.input.value));
+        if (compatible.length === 0) {
+            return false;
+        }
+
+        this.suggestions = compatible;
+        const selectedIndex = compatible.indexOf(selectedSuggestion);
+        this.selected = selectedIndex >= 0 ? selectedIndex : 0;
+        this.offset = clamp(
+            this.offset,
+            0,
+            Math.max(compatible.length - MAX_VISIBLE_SUGGESTIONS, 0),
+        );
+        this.render();
+        return true;
     }
 
     render() {
@@ -305,20 +434,18 @@ class SuggestionController {
             option.className = 'pelican-cmd-suggest-option';
             option.setAttribute('role', 'option');
             option.setAttribute('aria-selected', String(index === this.selected));
+            option.dataset.index = String(index);
             option.textContent = suggestion.text;
 
             if (suggestion.tooltip) {
                 option.title = suggestion.tooltip;
             }
 
-            option.addEventListener('mouseenter', () => {
-                if (this.selected !== index) {
-                    this.selected = index;
-                    this.render();
-                }
-            });
             option.addEventListener('mousedown', (event) => event.preventDefault());
-            option.addEventListener('click', () => this.useSuggestion());
+            option.addEventListener('click', () => {
+                this.selected = index;
+                this.useSuggestion();
+            });
             this.options.append(option);
         });
 
@@ -355,6 +482,33 @@ class SuggestionController {
         return Math.ceil(widest + horizontalPadding);
     }
 
+    suggestionListWidth(lines) {
+        const option = this.options.querySelector('.pelican-cmd-suggest-option');
+        const optionStyle = option ? getComputedStyle(option) : null;
+        const listStyle = getComputedStyle(this.list);
+        const chrome = (
+            (Number.parseFloat(optionStyle?.paddingLeft) || 0)
+            + (Number.parseFloat(optionStyle?.paddingRight) || 0)
+            + (Number.parseFloat(listStyle.borderLeftWidth) || 0)
+            + (Number.parseFloat(listStyle.borderRightWidth) || 0)
+            + (this.scrollbar.dataset.visible === 'true' ? this.scrollbar.offsetWidth : 0)
+        );
+        return this.contentWidth(lines, this.list, chrome);
+    }
+
+    usageBoxWidth(lines) {
+        const usageLine = this.usageBox.querySelector('.pelican-cmd-suggest-usage-line');
+        const lineStyle = usageLine ? getComputedStyle(usageLine) : null;
+        const boxStyle = getComputedStyle(this.usageBox);
+        const chrome = (
+            (Number.parseFloat(lineStyle?.paddingLeft) || 0)
+            + (Number.parseFloat(lineStyle?.paddingRight) || 0)
+            + (Number.parseFloat(boxStyle.borderLeftWidth) || 0)
+            + (Number.parseFloat(boxStyle.borderRightWidth) || 0)
+        );
+        return this.contentWidth(lines, this.usageBox, chrome);
+    }
+
     position() {
         if (!this.input.isConnected) {
             return;
@@ -371,7 +525,7 @@ class SuggestionController {
             const left = clamp(requestedLeft, 4, window.innerWidth - 8);
             const maximumWidth = Math.max(0, window.innerWidth - left - 8);
             const width = Math.min(
-                this.contentWidth(this.suggestions.map((suggestion) => suggestion.text), this.list),
+                this.suggestionListWidth(this.suggestions.map((suggestion) => suggestion.text)),
                 maximumWidth,
             );
             this.list.style.left = `${left}px`;
@@ -383,7 +537,7 @@ class SuggestionController {
             const usagePrefix = this.input.value.slice(0, clamp(this.usageStart, 0, this.input.value.length));
             const requestedLeft = rectangle.left + paddingLeft + this.textWidth(usagePrefix) - this.input.scrollLeft;
             const left = clamp(requestedLeft, 4, window.innerWidth - 8);
-            const width = Math.min(this.contentWidth(this.usage, this.usageBox), Math.max(0, window.innerWidth - left - 8));
+            const width = Math.min(this.usageBoxWidth(this.usage), Math.max(0, window.innerWidth - left - 8));
             this.usageBox.style.left = `${left}px`;
             this.usageBox.style.bottom = `${baseBottom}px`;
             this.usageBox.style.width = `${width}px`;
@@ -400,6 +554,7 @@ class SuggestionController {
         if (
             this.input.value === ''
             || !suggestion
+            || this.resultCursor !== this.resultValue.length
             || cursor !== this.input.value.length
             || !applied.startsWith(this.input.value)
         ) {
@@ -447,13 +602,16 @@ class SuggestionController {
 
         const value = this.apply(suggestion);
         const caret = Math.min(this.range.start + suggestion.text.length, value.length);
-        this.input.value = value;
-        this.input.setSelectionRange(caret, caret);
-        this.input.dispatchEvent(new Event('input', { bubbles: true }));
-        this.input.focus();
-        this.lastRequestKey = null;
-        this.hide();
-        this.scheduleRequest();
+        this.suppressInputRequest = true;
+        try {
+            this.input.value = value;
+            this.input.setSelectionRange(caret, caret);
+            this.input.dispatchEvent(new Event('input', { bubbles: true }));
+        } finally {
+            this.suppressInputRequest = false;
+        }
+        this.tabCycles = true;
+        this.render();
     }
 
     cycle(direction) {
@@ -485,6 +643,91 @@ class SuggestionController {
         this.render();
     }
 
+    beginScrollbarDrag(event) {
+        if (
+            event.button !== 0
+            || this.list.dataset.visible !== 'true'
+            || this.suggestions.length <= MAX_VISIBLE_SUGGESTIONS
+        ) {
+            return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+        this.tabCycles = false;
+
+        const maximumOffset = this.suggestions.length - MAX_VISIBLE_SUGGESTIONS;
+        const trackTravel = Math.max(
+            this.scrollbar.clientHeight - this.scrollbarThumb.offsetHeight,
+            1,
+        );
+        this.scrollDrag = {
+            pointerId: event.pointerId,
+            startY: event.clientY,
+            startOffset: this.offset,
+            maximumOffset,
+            trackTravel,
+        };
+        this.scrollbar.dataset.dragging = 'true';
+        this.scrollbarThumb.setPointerCapture(event.pointerId);
+    }
+
+    dragScrollbar(event) {
+        if (!this.scrollDrag || event.pointerId !== this.scrollDrag.pointerId) {
+            return;
+        }
+
+        event.preventDefault();
+        const offset = clamp(
+            Math.round(
+                this.scrollDrag.startOffset
+                + ((event.clientY - this.scrollDrag.startY) / this.scrollDrag.trackTravel)
+                * this.scrollDrag.maximumOffset,
+            ),
+            0,
+            this.scrollDrag.maximumOffset,
+        );
+        if (offset !== this.offset) {
+            this.offset = offset;
+            this.render();
+        }
+    }
+
+    endScrollbarDrag(event) {
+        if (!this.scrollDrag || event.pointerId !== this.scrollDrag.pointerId) {
+            return;
+        }
+
+        event.preventDefault();
+        event.stopPropagation();
+        if (this.scrollbarThumb.hasPointerCapture(event.pointerId)) {
+            this.scrollbarThumb.releasePointerCapture(event.pointerId);
+        }
+        this.clearScrollbarDrag(event);
+    }
+
+    clearScrollbarDrag(event) {
+        if (this.scrollDrag && event.pointerId === this.scrollDrag.pointerId) {
+            this.scrollDrag = null;
+            this.scrollbar.dataset.dragging = 'false';
+        }
+    }
+
+    handlePointerMove(event) {
+        const option = event.target instanceof Element
+            ? event.target.closest('.pelican-cmd-suggest-option')
+            : null;
+        if (!(option instanceof HTMLButtonElement) || !this.options.contains(option)) {
+            return;
+        }
+
+        const index = Number(option.dataset.index);
+        if (Number.isInteger(index) && index >= 0 && index < this.suggestions.length && index !== this.selected) {
+            this.selected = index;
+            this.render();
+        }
+    }
+
     handleKeyDown(event) {
         if (event.key === 'Enter') {
             this.cancelPending();
@@ -499,18 +742,24 @@ class SuggestionController {
         if (event.key === 'ArrowUp') {
             event.preventDefault();
             event.stopImmediatePropagation();
+            this.tabCycles = false;
             this.cycle(-1);
         } else if (event.key === 'ArrowDown') {
             event.preventDefault();
             event.stopImmediatePropagation();
+            this.tabCycles = false;
             this.cycle(1);
         } else if (event.key === 'Tab') {
             event.preventDefault();
             event.stopImmediatePropagation();
+            if (this.tabCycles) {
+                this.cycle(event.shiftKey ? -1 : 1);
+            }
             this.useSuggestion();
         } else if (event.key === 'Escape') {
             event.preventDefault();
             event.stopImmediatePropagation();
+            this.tabCycles = false;
             this.hide();
         }
     }
@@ -546,6 +795,13 @@ class SuggestionController {
         this.input.removeEventListener('blur', this.onBlur);
         this.input.removeEventListener('keydown', this.onKeyDown, true);
         this.list.removeEventListener('wheel', this.onListWheel);
+        this.list.removeEventListener('pointermove', this.onListPointerMove);
+        this.scrollbarThumb.removeEventListener('pointerdown', this.onScrollbarPointerDown);
+        this.scrollbarThumb.removeEventListener('lostpointercapture', this.onScrollbarLostPointerCapture);
+        document.removeEventListener('pointermove', this.onScrollbarPointerMove, true);
+        document.removeEventListener('pointerup', this.onScrollbarPointerUp, true);
+        document.removeEventListener('pointercancel', this.onScrollbarPointerUp, true);
+        document.removeEventListener('pointerdown', this.onDocumentPointerDown, true);
         window.removeEventListener('resize', this.onViewportChange);
         window.removeEventListener('scroll', this.onViewportChange, true);
         delete this.input.dataset.pelicanCmdSuggest;

@@ -61,7 +61,14 @@ public final class PelicanCmdSuggestMod implements ModInitializer {
             return true;
         }
 
-        server.execute(() -> requestSuggestions(source, requestId, encodedRequest));
+        server.execute(() -> {
+            try {
+                requestSuggestions(source, requestId, encodedRequest);
+            } catch (RuntimeException exception) {
+                LOGGER.warn("Unable to process Pelican suggestion request {}", requestId, exception);
+                emitError(source, requestId, unwrapMessage(exception));
+            }
+        });
         return true;
     }
 
@@ -91,6 +98,16 @@ public final class PelicanCmdSuggestMod implements ModInitializer {
         String parseInput = hasSlash ? input : '/' + input;
         int parseCursor = inputCursor + (hasSlash ? 0 : 1);
         int responseOffset = hasSlash ? 0 : -1;
+
+        // Vanilla 26.2 does not ask Brigadier for suggestions until the caret
+        // reaches the command reader's parse start. A quick selection change
+        // can transiently report cursor 0 for slash-prefixed input; Brigadier's
+        // context begins at 1 and throws if queried before that boundary.
+        if (parseCursor < 1) {
+            emitEmpty(source, requestId, inputCursor);
+            return;
+        }
+
         StringReader reader = new StringReader(parseInput);
         reader.setCursor(1);
 
@@ -203,6 +220,17 @@ public final class PelicanCmdSuggestMod implements ModInitializer {
         response.add("usage", new JsonArray());
         response.add("suggestions", new JsonArray());
         response.addProperty("error", message);
+        emit(source, requestId, response);
+    }
+
+    private static void emitEmpty(CommandSourceStack source, String requestId, int cursor) {
+        JsonObject response = new JsonObject();
+        response.addProperty("requestId", requestId);
+        response.addProperty("start", cursor);
+        response.addProperty("length", 0);
+        response.addProperty("usageStart", cursor);
+        response.add("usage", new JsonArray());
+        response.add("suggestions", new JsonArray());
         emit(source, requestId, response);
     }
 
