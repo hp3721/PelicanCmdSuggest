@@ -4,6 +4,12 @@ import {
     requestKey,
     ResponseAssembler,
 } from './suggestion-protocol.js';
+import {
+    applySuggestion,
+    clamp,
+    commandRoot,
+    sortSuggestions,
+} from './suggestion-model.js';
 
 const REQUEST_DELAY_MS = 90;
 const RESPONSE_TIMEOUT_MS = 10_000;
@@ -28,10 +34,6 @@ function findSocket() {
 
     currentSocket = bridge?.sockets?.findLast((socket) => socket.readyState === WebSocket.OPEN) ?? null;
     return currentSocket;
-}
-
-function clamp(value, minimum, maximum) {
-    return Math.max(minimum, Math.min(value, maximum));
 }
 
 class SuggestionController {
@@ -281,7 +283,11 @@ class SuggestionController {
             this.usage = Array.isArray(response.usage)
                 ? response.usage.filter((line) => typeof line === 'string' && line !== '')
                 : [];
-            this.allSuggestions = this.sortSuggestions(Array.isArray(response.suggestions) ? response.suggestions : []);
+            this.allSuggestions = sortSuggestions(
+                Array.isArray(response.suggestions) ? response.suggestions : [],
+                this.input.value,
+                this.input.selectionStart ?? this.input.value.length,
+            );
             this.suggestions = this.allSuggestions;
             this.selected = 0;
             this.offset = 0;
@@ -294,28 +300,8 @@ class SuggestionController {
         }
     }
 
-    sortSuggestions(suggestions) {
-        const cursor = this.input.selectionStart ?? this.input.value.length;
-        const beforeCursor = this.input.value.slice(0, cursor);
-        const lastWord = beforeCursor.slice(Math.max(beforeCursor.lastIndexOf(' '), beforeCursor.lastIndexOf('\t')) + 1).toLocaleLowerCase();
-
-        return suggestions
-            .filter((suggestion) => suggestion && typeof suggestion.text === 'string')
-            .sort((left, right) => {
-                const leftText = left.text.toLocaleLowerCase();
-                const rightText = right.text.toLocaleLowerCase();
-                const leftExact = leftText.startsWith(lastWord) || leftText.startsWith(`minecraft:${lastWord}`);
-                const rightExact = rightText.startsWith(lastWord) || rightText.startsWith(`minecraft:${lastWord}`);
-                return Number(rightExact) - Number(leftExact);
-            });
-    }
-
     hasVisibleResults() {
         return this.list.dataset.visible === 'true' || this.usageBox.dataset.visible === 'true';
-    }
-
-    commandRoot(value) {
-        return value.trimStart().split(/\s/, 1)[0] ?? '';
     }
 
     keepCurrentResultsVisible() {
@@ -326,7 +312,7 @@ class SuggestionController {
         if (
             this.usageBox.dataset.visible === 'true'
             && this.usage.length > 0
-            && this.commandRoot(this.input.value) === this.commandRoot(this.resultValue)
+            && commandRoot(this.input.value) === commandRoot(this.resultValue)
         ) {
             this.position();
             return true;
@@ -557,9 +543,7 @@ class SuggestionController {
     }
 
     apply(suggestion) {
-        const start = clamp(this.range.start, 0, this.originalValue.length);
-        const end = clamp(start + this.range.length, start, this.originalValue.length);
-        return this.originalValue.slice(0, start) + suggestion.text + this.originalValue.slice(end);
+        return applySuggestion(this.originalValue, this.range, suggestion);
     }
 
     useSuggestion() {
