@@ -1,9 +1,4 @@
-import {
-    decodeBase64Url,
-    encodeBase64Url,
-    requestKey,
-    ResponseAssembler,
-} from './suggestion-protocol.js';
+import { requestKey } from './suggestion-protocol.js';
 import {
     applySuggestion,
     clamp,
@@ -17,23 +12,12 @@ const RESPONSE_TIMEOUT_MS = 10_000;
 
 window.__pelicanCmdSuggestRuntime?.destroy?.();
 
-const bridge = window.__pelicanCmdSuggestBridge;
 let controller = null;
-let currentSocket = bridge?.sockets?.findLast((socket) => socket.readyState === WebSocket.OPEN) ?? null;
 let requestSequence = 0;
 
 function nextRequestId() {
     requestSequence = (requestSequence + 1) % Number.MAX_SAFE_INTEGER;
     return `${Date.now().toString(36)}_${requestSequence.toString(36)}`;
-}
-
-function findSocket() {
-    if (currentSocket?.readyState === WebSocket.OPEN) {
-        return currentSocket;
-    }
-
-    currentSocket = bridge?.sockets?.findLast((socket) => socket.readyState === WebSocket.OPEN) ?? null;
-    return currentSocket;
 }
 
 class SuggestionController {
@@ -48,7 +32,7 @@ class SuggestionController {
         this.resultKey = null;
         this.resultValue = '';
         this.resultCursor = 0;
-        this.responseAssembler = new ResponseAssembler();
+        this.pending = null;
         this.allSuggestions = [];
         this.suggestions = [];
         this.usage = [];
@@ -175,9 +159,9 @@ class SuggestionController {
         this.requestTimer = setTimeout(() => this.request(currentRequestKey, { force }), REQUEST_DELAY_MS);
     }
 
-    request(expectedRequestKey, { force = false } = {}) {
-        const socket = findSocket();
-        if (!socket || this.input.value.trim() === '') {
+    async request(expectedRequestKey, { force = false } = {}) {
+        const endpoint = document.querySelector('meta[name="pelican-command-suggestions"]');
+        if (!endpoint || this.input.value.trim() === '') {
             return;
         }
 
@@ -194,51 +178,37 @@ class SuggestionController {
         this.requestId = nextRequestId();
         this.requestValue = this.input.value;
         this.requestCursor = cursor;
-        this.responseAssembler.clear();
+        this.pending?.abort();
+        const pending = this.pending = new AbortController();
         clearTimeout(this.responseTimer);
+        this.responseTimer = setTimeout(() => pending.abort(), RESPONSE_TIMEOUT_MS);
 
-        const payload = encodeBase64Url(JSON.stringify({
-            value: this.requestValue,
-            cursor: this.requestCursor,
-        }));
-
-        socket.send(JSON.stringify({
-            event: 'send command',
-            args: [`${bridge.requestMarker}${this.requestId}:${payload}`],
-        }));
-
-        this.responseTimer = setTimeout(() => {
-            this.responseAssembler.clear();
-            this.requestId = null;
-            this.lastRequestKey = null;
-        }, RESPONSE_TIMEOUT_MS);
-    }
-
-    acceptFrame(frame) {
-        const encoded = this.responseAssembler.accept(frame, this.requestId);
-
-        if (encoded === null) {
-            return;
-        }
-
-        clearTimeout(this.responseTimer);
         try {
-            const response = JSON.parse(decodeBase64Url(encoded));
+            const result = await fetch(endpoint.content, {
+                method: 'POST',
+                mode: 'same-origin',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': endpoint.dataset.token,
+                },
+                body: JSON.stringify({ requestId: this.requestId, value: this.requestValue, cursor }),
+                signal: pending.signal,
+            });
+            if (!result.ok) throw new Error('Suggestions unavailable');
+            const response = await result.json();
+            if (pending !== this.pending) return;
             if (
                 response.requestId !== this.requestId
                 || this.input.value !== this.requestValue
                 || (this.input.selectionStart ?? this.input.value.length) !== this.requestCursor
             ) {
-                this.requestId = null;
-                this.lastRequestKey = null;
                 return;
             }
 
             this.resultKey = requestKey(this.requestValue, this.requestCursor);
             this.resultValue = this.requestValue;
             this.resultCursor = this.requestCursor;
-            this.requestId = null;
-            this.lastRequestKey = null;
             this.range = {
                 start: Number(response.start) || 0,
                 length: Number(response.length) || 0,
@@ -258,9 +228,14 @@ class SuggestionController {
             this.tabCycles = false;
             this.render();
         } catch {
-            this.requestId = null;
-            this.lastRequestKey = null;
-            this.hide();
+            if (pending === this.pending) this.hide();
+        } finally {
+            if (pending === this.pending) {
+                clearTimeout(this.responseTimer);
+                this.pending = null;
+                this.requestId = null;
+                this.lastRequestKey = null;
+            }
         }
     }
 
@@ -410,7 +385,8 @@ class SuggestionController {
         clearTimeout(this.responseTimer);
         clearTimeout(this.blurTimer);
         cancelAnimationFrame(this.caretFrame);
-        this.responseAssembler.clear();
+        this.pending?.abort();
+        this.pending = null;
         this.requestId = null;
         this.lastRequestKey = null;
     }
@@ -451,35 +427,13 @@ function scan() {
     }
 }
 
-function handleSocket({ detail }) {
-    currentSocket = detail.socket;
-    if (controller && document.activeElement === controller.input) {
-        controller.lastRequestKey = null;
-        controller.scheduleRequest({ force: true });
-    }
-}
-
-function handleFrames({ detail }) {
-    if (!controller) {
-        return;
-    }
-
-    for (const frame of detail.frames) {
-        controller.acceptFrame(frame);
-    }
-}
-
 document.addEventListener('livewire:navigated', scan);
-window.addEventListener('pelican-cmd-suggest:socket', handleSocket);
-window.addEventListener('pelican-cmd-suggest:frames', handleFrames);
 const observer = new MutationObserver(scan);
 observer.observe(document.documentElement, { childList: true, subtree: true });
 
 window.__pelicanCmdSuggestRuntime = {
     destroy() {
         document.removeEventListener('livewire:navigated', scan);
-        window.removeEventListener('pelican-cmd-suggest:socket', handleSocket);
-        window.removeEventListener('pelican-cmd-suggest:frames', handleFrames);
         observer.disconnect();
         controller?.destroy();
         controller = null;

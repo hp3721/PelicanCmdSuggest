@@ -2,7 +2,7 @@
     "id": "pelican-cmd-suggest",
     "name": "Pelican Command Suggestions",
     "author": "Red",
-    "version": "1.0.0",
+    "version": "2.0.0",
     "description": "Minecraft Brigadier command suggestions in the Pelican server console.",
     "category": "plugin",
     "namespace": "Red\\PelicanCmdSuggest",
@@ -10,6 +10,7 @@
     "panels": [
         "server"
     ],
-    "panel_version": null,
-    "composer_packages": null
+    "panel_version": "^1.0.0",
+    "composer_packages": null,
+    "api_version": 1
 }

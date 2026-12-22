@@ -1,0 +1,63 @@
+import { test, expect } from '@playwright/test';
+
+test('Wings console and live Brigadier completion', async ({ page }) => {
+    test.setTimeout(150_000);
+    const id = process.env.PCS_SERVER;
+    if (!/^[a-f0-9]{8}$/.test(id ?? '')) throw new Error('Set PCS_SERVER to the test server short UUID');
+    const url = `http://localhost:8088/server/${id}/console`;
+    const commands = [];
+    let authenticated = false;
+    let listedPlayers = false;
+    page.on('websocket', socket => {
+        if (!socket.url().includes('/ws')) return;
+        socket.on('framesent', ({ payload }) => {
+            const { event, args } = JSON.parse(payload);
+            if (event === 'send command') commands.push(args[0]);
+        });
+        socket.on('framereceived', ({ payload }) => {
+            const { event, args } = JSON.parse(payload);
+            if (event === 'auth success') authenticated = true;
+            if (event === 'console output' && commands.includes('list') && /players online/i.test(args[0])) {
+                listedPlayers = true;
+            }
+        });
+    });
+
+    await page.goto(url);
+    await page.locator('input[id$=".login"]').fill('admin@example.test');
+    await page.locator('input[type=password]').fill('pelican-test-password');
+    await page.locator('input[type=password]').press('Enter');
+    await page.waitForURL(u => !u.pathname.includes('login'), { timeout: 20_000 });
+    if (page.url() !== url) await page.goto(url);
+
+    const input = page.locator('#send-command');
+    await expect.poll(() => authenticated, { timeout: 30_000 }).toBe(true);
+    await expect(input).toBeEditable({ timeout: 30_000 });
+    async function complete(value, expected) {
+        const response = page.waitForResponse(r =>
+            r.url().endsWith('/command-suggestions') && r.request().method() === 'POST'
+            && r.request().postDataJSON().value === value);
+        await input.fill(value);
+        const result = await response;
+        expect(result.status()).toBe(200);
+        const data = await result.json();
+        expect(data.suggestions.map(s => s.text)).toContain(expected);
+        await expect(page.getByRole('option', { name: expected, exact: true })).toBeVisible();
+    }
+    await complete('tim', 'time');
+    await input.press('Tab');
+    await expect(input).toHaveValue('time');
+    await complete('time ', 'set');
+    await input.press('Escape');
+    await expect(page.getByRole('listbox')).toBeHidden();
+    await complete('/tim', 'time');
+    await input.press('Tab');
+    await expect(input).toHaveValue('/time');
+    expect(commands).toEqual([]);
+
+    await input.fill('list');
+    await input.press('Enter');
+    await expect.poll(() => commands).toEqual(['list']);
+    await expect.poll(() => listedPlayers, { timeout: 15_000 }).toBe(true);
+    expect(commands).toEqual(['list']);
+});

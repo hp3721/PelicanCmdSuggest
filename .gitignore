@@ -4,3 +4,7 @@
 node_modules/
 public/build/
 *.zip
+fabric-mod/bin/
+fabric-mod/versions/
+test-env/test-results/
+test-env/playwright-report/

@@ -1,11 +1,7 @@
 {
     "required": true,
     "package": "dev.pelicancmdsuggest.mixin",
-    "compatibilityLevel": "JAVA_25",
-    "mixins": [
-        "DedicatedServerMixin"
-    ],
-    "injectors": {
-        "defaultRequire": 1
-    }
+    "compatibilityLevel": "JAVA_8",
+    "mixins": ["ServerMixin", "ConnectionMixin"${commandsMixin}],
+    "injectors": { "defaultRequire": 1 }
 }

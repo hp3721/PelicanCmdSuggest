@@ -1,4 +1,5 @@
-FROM ghcr.io/pelican-dev/panel:latest
+ARG PANEL_IMAGE=ghcr.io/pelican-dev/panel:v1.0.0
+FROM ${PANEL_IMAGE}
 
 COPY --chown=www-data:www-data pelican-cmd-suggest /var/www/html/plugins/pelican-cmd-suggest
 

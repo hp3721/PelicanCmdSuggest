@@ -13,8 +13,9 @@ $config['remote'] = 'http://panel';
 $config['allowed_origins'] = ['http://localhost:8088'];
 $config['allow_cors_private_network'] = true;
 
-$dockerVolume = '/var/lib/docker/volumes/pelican-cmd-suggest-test-wings-config/_data';
-$config['system']['tmp_directory'] = '/var/lib/docker/volumes/pelican-cmd-suggest-test-wings-tmp/_data';
+$project = getenv('PCS_PROJECT') ?: 'pelican-cmd-suggest-test';
+$dockerVolume = "/var/lib/docker/volumes/{$project}-wings-config/_data";
+$config['system']['tmp_directory'] = "/var/lib/docker/volumes/{$project}-wings-tmp/_data";
 $config['system']['user']['passwd'] = [
     'enable' => true,
     'directory' => $dockerVolume,

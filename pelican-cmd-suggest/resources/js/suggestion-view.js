@@ -49,6 +49,11 @@ export class SuggestionView {
         this.onScrollbarPointerMove = (event) => this.dragScrollbar(event);
         this.onScrollbarPointerUp = (event) => this.endScrollbarDrag(event);
         this.onScrollbarLostPointerCapture = (event) => this.clearScrollbarDrag(event);
+        this.onFontsChanged = () => {
+            this.measured = null;
+            this.position();
+        };
+        document.fonts?.addEventListener('loadingdone', this.onFontsChanged);
         this.onViewportChange = () => this.position();
 
         this.list.addEventListener('wheel', this.onListWheel, { passive: false });
@@ -84,15 +89,15 @@ export class SuggestionView {
             return;
         }
 
-        for (const line of model.usage) {
-            const usageLine = document.createElement('div');
-            usageLine.className = 'pelican-cmd-suggest-usage-line';
-            usageLine.textContent = line;
-            this.usageBox.append(usageLine);
-        }
         this.usageBox.dataset.visible = String(model.suggestions.length === 0 && model.usage.length > 0);
 
         if (model.suggestions.length === 0) {
+            for (const line of model.usage) {
+                const usageLine = document.createElement('div');
+                usageLine.className = 'pelican-cmd-suggest-usage-line';
+                usageLine.textContent = line;
+                this.usageBox.append(usageLine);
+            }
             this.list.dataset.visible = 'false';
             this.scrollbar.dataset.visible = 'false';
             this.inline.dataset.visible = 'false';
@@ -134,10 +139,9 @@ export class SuggestionView {
         }
 
         this.position();
-        this.renderInline();
     }
 
-    textWidth(text, element = this.input) {
+    configureMeasurement(element) {
         const style = getComputedStyle(element);
         this.measureContext.font = `${style.fontStyle} ${style.fontVariant} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
         if ('fontKerning' in this.measureContext) {
@@ -146,11 +150,25 @@ export class SuggestionView {
         if ('letterSpacing' in this.measureContext) {
             this.measureContext.letterSpacing = style.letterSpacing === 'normal' ? '0px' : style.letterSpacing;
         }
+    }
+
+    textWidth(text, element = this.input) {
+        this.configureMeasurement(element);
         return this.measureContext.measureText(text).width;
     }
 
     contentWidth(lines, element, horizontalPadding) {
-        const widest = Math.max(0, ...lines.map((line) => this.textWidth(line, element)));
+        this.configureMeasurement(element);
+        const context = this.measureContext;
+        const font = [context.font, context.fontKerning, context.letterSpacing].join('|');
+        if (this.measured?.lines !== lines || this.measured.font !== font) {
+            let widest = 0;
+            for (const line of lines) {
+                widest = Math.max(widest, context.measureText(typeof line === 'string' ? line : line.text).width);
+            }
+            this.measured = { lines, font, widest };
+        }
+        const { widest } = this.measured;
         return Math.ceil(widest + horizontalPadding);
     }
 
@@ -197,7 +215,7 @@ export class SuggestionView {
             const left = clamp(requestedLeft, 4, window.innerWidth - 8);
             const maximumWidth = Math.max(0, window.innerWidth - left - 8);
             const width = Math.min(
-                this.suggestionListWidth(this.model.suggestions.map((suggestion) => suggestion.text)),
+                this.suggestionListWidth(this.model.suggestions),
                 maximumWidth,
             );
             this.list.style.left = `${left}px`;
@@ -383,6 +401,7 @@ export class SuggestionView {
         document.removeEventListener('pointermove', this.onScrollbarPointerMove, true);
         document.removeEventListener('pointerup', this.onScrollbarPointerUp, true);
         document.removeEventListener('pointercancel', this.onScrollbarPointerUp, true);
+        document.fonts?.removeEventListener('loadingdone', this.onFontsChanged);
         window.removeEventListener('resize', this.onViewportChange);
         window.removeEventListener('scroll', this.onViewportChange, true);
         this.list.remove();

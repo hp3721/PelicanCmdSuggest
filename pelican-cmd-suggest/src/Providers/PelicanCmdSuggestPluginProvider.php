@@ -2,6 +2,7 @@
 
 namespace Red\PelicanCmdSuggest\Providers;
 
+use App\Enums\SubuserPermission;
 use App\Models\Server;
 use App\Repositories\Daemon\DaemonFileRepository;
 use Filament\Facades\Filament;
@@ -28,6 +29,7 @@ class PelicanCmdSuggestPluginProvider extends ServiceProvider
 
         if (
             !$server instanceof Server
+            || !user()?->can(SubuserPermission::ControlConsole, $server)
             || !request()->routeIs('filament.server.pages.console')
             || !in_array('minecraft', $server->egg?->tags ?? [], true)
         ) {

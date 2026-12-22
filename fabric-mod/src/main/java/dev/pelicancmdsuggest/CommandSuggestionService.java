@@ -4,70 +4,71 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.ParseResults;
+//? if >=1.14 {
 import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.context.ParsedCommandNode;
 import com.mojang.brigadier.context.SuggestionContext;
+//?}
 import com.mojang.brigadier.suggestion.Suggestion;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import java.util.List;
 import java.util.Map;
-import net.minecraft.commands.CommandSourceStack;
+import java.util.function.Consumer;
 
 final class CommandSuggestionService {
-    private static final boolean DEBUG_PROTOCOL = Boolean.getBoolean("pelicancmdsuggest.debug");
-
     private CommandSuggestionService() {}
 
-    static void request(CommandSourceStack source, String requestId, String encodedRequest) {
-        final SuggestionProtocol.SuggestionRequest request;
-        try {
-            request = SuggestionProtocol.decodeRequest(encodedRequest);
-        } catch (RuntimeException exception) {
-            emitError(requestId, "Invalid suggestion request");
-            return;
-        }
-
-        if (request == null || request.value() == null) {
-            emitError(requestId, "Invalid suggestion request");
-            return;
-        }
-
-        String input = request.value();
-        int inputCursor = Math.max(0, Math.min(request.cursor(), input.length()));
+    static void request(CommandDispatcher<Object> dispatcher, Object source, JsonObject request,
+                        Consumer<JsonObject> reply, Runnable fail) {
+        String requestId = request.get("requestId").getAsString();
+        String input = request.get("value").getAsString();
+        int inputCursor = Math.max(0, Math.min(request.get("cursor").getAsInt(), input.length()));
         boolean hasSlash = input.startsWith("/");
+        if (hasSlash && inputCursor == 0) {
+            reply.accept(SuggestionProtocol.empty(requestId, 0));
+            return;
+        }
 
-        // Minecraft 26.2 parses from a slash at cursor 1. Add one for console
-        // input that omits it, then translate returned ranges back.
+        //? if <1.14 {
+        /*// Early Brigadier only completes at the end of the supplied string.
+        int offset = hasSlash ? 1 : 0;
+        ParseResults<Object> parse = dispatcher.parse(input.substring(offset, inputCursor), source);
+        CommandNode<Object> parent = dispatcher.getRoot();
+        int end = 0;
+        for (Map.Entry<CommandNode<Object>, com.mojang.brigadier.context.StringRange> entry
+                : parse.getContext().getLastChild().getNodes().entrySet()) {
+            if (entry.getValue().getEnd() > end) {
+                parent = entry.getKey();
+                end = entry.getValue().getEnd();
+            }
+        }
+        JsonArray usage = collectUsage(dispatcher, parent, source);
+        int usageStart = Math.min(inputCursor, offset + end + (end > 0 ? 1 : 0));
+        dispatcher.getCompletionSuggestions(parse).whenComplete((suggestions, error) -> {
+            if (error != null) fail.run();
+            else reply.accept(response(requestId, suggestions, offset, usageStart, usage));
+        });
+        *///?} else {
         String parseInput = hasSlash ? input : '/' + input;
         int parseCursor = inputCursor + (hasSlash ? 0 : 1);
         int responseOffset = hasSlash ? 0 : -1;
-
-        // Transient cursor 0 events occur during fast selection changes, but
-        // Brigadier cannot find a context before the reader's parse start.
-        if (parseCursor < 1) {
-            WingsTransport.emit(requestId, SuggestionProtocol.empty(requestId, inputCursor));
-            return;
-        }
-
         StringReader reader = new StringReader(parseInput);
         reader.setCursor(1);
-
-        CommandDispatcher<CommandSourceStack> dispatcher = source.getServer().getCommands().getDispatcher();
-        ParseResults<CommandSourceStack> parse = dispatcher.parse(reader, source);
-        SuggestionContext<CommandSourceStack> context = parse.getContext().findSuggestionContext(parseCursor);
+        ParseResults<Object> parse = dispatcher.parse(reader, source);
+        SuggestionContext<Object> context = parse.getContext().findSuggestionContext(parseCursor);
         JsonArray usage = collectUsage(dispatcher, context.parent, source);
         int usageStart = context.startPos;
 
         // At an exact literal boundary Minecraft shows the literal's child usage.
-        if (usage.isEmpty()) {
-            List<ParsedCommandNode<CommandSourceStack>> nodes = parse.getContext().getLastChild().getNodes();
+        if (usage.size() == 0) {
+            List<ParsedCommandNode<Object>> nodes = parse.getContext().getLastChild().getNodes();
             if (!nodes.isEmpty()) {
-                ParsedCommandNode<CommandSourceStack> lastNode = nodes.getLast();
+                ParsedCommandNode<Object> lastNode = nodes.get(nodes.size() - 1);
                 if (lastNode.getRange().getEnd() == parseCursor) {
                     JsonArray childUsage = collectUsage(dispatcher, lastNode.getNode(), source);
-                    if (!childUsage.isEmpty()) {
+                    if (childUsage.size() > 0) {
                         usage = childUsage;
                         usageStart = lastNode.getRange().getEnd();
                     }
@@ -78,34 +79,20 @@ final class CommandSuggestionService {
         JsonArray responseUsage = usage;
         int translatedUsageStart = Math.max(0, usageStart + responseOffset);
 
-        logProtocol(
-            "Suggestion request {} input={} cursor={} usage={}",
-            requestId,
-            request.value(),
-            request.cursor(),
-            responseUsage
-        );
-
-        dispatcher.getCompletionSuggestions(parse, parseCursor).whenComplete((suggestions, throwable) ->
-            source.getServer().execute(() -> {
-                if (throwable != null) {
-                    PelicanCmdSuggestMod.LOGGER.debug("Unable to create command suggestions", throwable);
-                    emitError(requestId, SuggestionProtocol.unwrapMessage(throwable));
-                    return;
-                }
-
-                emitSuggestions(requestId, suggestions, responseOffset, translatedUsageStart, responseUsage);
-            })
-        );
+        dispatcher.getCompletionSuggestions(parse, parseCursor).whenComplete((suggestions, error) -> {
+            if (error != null) fail.run();
+            else reply.accept(response(requestId, suggestions, responseOffset, translatedUsageStart, responseUsage));
+        });
+        //?}
     }
 
     private static JsonArray collectUsage(
-        CommandDispatcher<CommandSourceStack> dispatcher,
-        CommandNode<CommandSourceStack> parent,
-        CommandSourceStack source
+        CommandDispatcher<Object> dispatcher,
+        CommandNode<Object> parent,
+        Object source
     ) {
         JsonArray usage = new JsonArray();
-        for (Map.Entry<CommandNode<CommandSourceStack>, String> entry : dispatcher.getSmartUsage(parent, source).entrySet()) {
+        for (Map.Entry<CommandNode<Object>, String> entry : dispatcher.getSmartUsage(parent, source).entrySet()) {
             // Matches 26.2 CommandSuggestions: literals are suggestions;
             // argument nodes are smart-usage hints.
             if (!(entry.getKey() instanceof LiteralCommandNode<?>)) {
@@ -115,7 +102,7 @@ final class CommandSuggestionService {
         return usage;
     }
 
-    private static void emitSuggestions(
+    private static JsonObject response(
         String requestId,
         Suggestions suggestions,
         int offset,
@@ -132,7 +119,7 @@ final class CommandSuggestionService {
             entries.add(entry);
         }
 
-        JsonObject response = SuggestionProtocol.response(
+        return SuggestionProtocol.response(
             requestId,
             suggestions.getRange().getStart() + offset,
             suggestions.getRange().getLength(),
@@ -140,28 +127,5 @@ final class CommandSuggestionService {
             usage,
             entries
         );
-
-        logProtocol(
-            "Suggestion response {} range={}+{} suggestions={} usage={}",
-            requestId,
-            response.get("start"),
-            response.get("length"),
-            entries,
-            usage
-        );
-        WingsTransport.emit(requestId, response);
     }
-
-    private static void emitError(String requestId, String message) {
-        WingsTransport.emit(requestId, SuggestionProtocol.error(requestId, message));
-    }
-
-    private static void logProtocol(String message, Object... arguments) {
-        if (DEBUG_PROTOCOL) {
-            PelicanCmdSuggestMod.LOGGER.info(message, arguments);
-        } else {
-            PelicanCmdSuggestMod.LOGGER.debug(message, arguments);
-        }
-    }
-
 }

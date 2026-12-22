@@ -1,0 +1,86 @@
+name: Minecraft integration
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: minecraft-integration-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      matrix: ${{ steps.versions.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: sh gradlew --no-daemon build
+        working-directory: fabric-mod
+      - run: node --test
+        working-directory: pelican-cmd-suggest
+      - id: versions
+        run: python3 test-env/smoke.py --github-output
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mods
+          path: fabric-mod/build/libs/pelican-cmd-suggest-*.jar
+          if-no-files-found: error
+          retention-days: 1
+
+  minecraft:
+    needs: build
+    name: Minecraft ${{ matrix.mc }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mods
+          path: fabric-mod/build/libs
+      # Parallel act jobs share one tool cache. Prefer a preinstalled JDK there.
+      - uses: actions/setup-java@v4
+        if: env.ACT != 'true' || !env[format('JAVA{0}_HOME', matrix.java)]
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - run: python3 test-env/smoke.py "${{ matrix.mc }}"
+        env:
+          MINECRAFT_EULA: 'true'
+
+  console:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      PCS_PROJECT: pcs-e2e
+      MINECRAFT_EULA: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mods
+          path: fabric-mod/build/libs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci && npx playwright install --with-deps chromium --only-shell
+        working-directory: test-env
+      - run: ./test-env/bootstrap.ps1
+        shell: pwsh
+      - run: python3 test-env/e2e.py
+      - if: always()
+        run: ./test-env/stop.ps1 -DeleteData:(!$env:ACT)
+        shell: pwsh

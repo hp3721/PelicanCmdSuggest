@@ -1,80 +1,60 @@
 # Pelican Command Suggestions
 
-Command completion for a Fabric Minecraft server in the Pelican Panel console.
+Get Minecraft Java command completions in the Pelican Panel console. Suggestions come from the running server's Brigadier command tree, including commands registered by mods.
 
-This repository contains two installable parts:
+## Downloads
 
-- [`fabric-mod`](fabric-mod) asks the running server's Brigadier command dispatcher for suggestions.
-- [`pelican-cmd-suggest`](pelican-cmd-suggest) adds a Minecraft-style suggestion list and inline Tab completion to Pelican's existing console input.
+Open [GitHub Releases](https://github.com/hp3721/PelicanCmdSuggest/releases) and select **v2.0.0**. Install the Panel plugin once and one matching mod per Minecraft server.
 
-The two parts communicate over the authenticated Wings console WebSocket that Pelican already opens. No extra port, browser-visible Minecraft management secret, or Wings patch is required.
+| Download | Where it goes |
+| --- | --- |
+| `pelican-cmd-suggest-panel-2.0.0.zip` | Pelican Panel 1.0.0, under **Admin / Plugins** |
+| `pelican-cmd-suggest-<minecraft>-2.0.0.jar` | The dedicated server's `mods/` directory |
+| `pelican-cmd-suggest-mods-2.0.0.zip` | Optional collection of all 53 jars for [Minecraft 1.13 through 26.4.1](fabric-mod/releases.txt) |
+| `SHA256SUMS.txt` | Optional integrity checks for the downloads |
 
-## Compatibility
+For example, a Minecraft **1.21.11** server needs `pelican-cmd-suggest-1.21.11-2.0.0.jar`. If you download the collection, extract only the matching jar. Players need no client mod.
 
-- Minecraft Java Edition 26.2
-- Java 25
-- Fabric Loader 0.19.3 or newer
-- Fabric API 0.154.2+26.2
-- Current Pelican Panel plugin system and console widget
+## Install
 
-## Build and install
+### 1. Prepare the Minecraft server
 
-### Fabric mod
+1. Stop the server. Install Fabric Loader 0.19.3 or newer with the Java runtime for your Minecraft version. Minecraft 1.13.x requires [Ornithe Calamus mappings](fabric-mod/README.md#ornithe-setup-for-113x). Fabric API is optional.
+2. Remove any previous copy of this mod. Put the matching jar in `mods/` and keep its filename prefix.
+3. In Pelican, check that the server's egg has the `minecraft` tag. Start the server and wait for `Done`. The mod creates `config/pelican-cmd-suggest.key` automatically.
 
-```powershell
-cd fabric-mod
-.\gradlew.bat build
+### 2. Install the Panel plugin
+
+Import the Panel ZIP from the Plugins page, then install and enable **Pelican Command Suggestions**. When upgrading from 1.x, update both the plugin and the mod together. Their communication protocol changed in 2.0.0.
+
+For a manual installation, extract the ZIP into the Panel's `plugins/` directory. Check that `plugins/pelican-cmd-suggest/plugin.json` exists, then run this command from the Panel root.
+
+```sh
+php artisan p:plugin:install pelican-cmd-suggest
 ```
 
-Copy the shortest JAR from `fabric-mod/build/libs` into the Minecraft server's `mods` directory. Keep its `pelican-cmd-suggest*.jar` filename so the Panel plugin can detect it. Fabric API must also be installed on the server.
+The installer builds the frontend assets. If you replace an existing installation manually, preserve the installation state in the manifest, run `php artisan optimize:clear`, then run `yarn install && yarn build`.
 
-### Pelican plugin
+### 3. Verify completion
 
-Copy the `pelican-cmd-suggest` directory into the panel's `plugins` directory. The directory name must remain `pelican-cmd-suggest`. Then install it normally:
+Open the console with permission to send commands. Type `tim` and press **Tab** to complete `time`. Add a space to see subcommands such as `set` and `query`.
 
-```shell
-cd /var/www/pelican
-php artisan p:plugin:install
-```
+Use **Up** and **Down** to change the selection, **Tab** or a click to apply it, and **Escape** to close the list. When the list is closed, the arrow keys navigate Pelican's command history. **Enter** sends the command.
 
-Select **Pelican Command Suggestions**. Pelican's installer rebuilds the Vite assets used by the plugin.
+## Troubleshooting
 
-## Behavior
+| Symptom | What to check |
+| --- | --- |
+| No suggestion list | Check the egg tag, console permission, enabled plugin, built assets and jar filename. Refresh the console after starting the server. |
+| Requests return 503 | The Panel needs PHP OpenSSL, Wings access to the key file, and a direct TCP route to the server's primary allocation. A wildcard allocation uses the node hostname. A Minecraft proxy may reject the custom handshake. |
+| Requests fail after moving a server | Check that the Panel and server clocks differ by less than 30 seconds and that Wings reads the same key the server loaded. |
 
-- The Panel assets load only on a Minecraft-tagged server console when a `pelican-cmd-suggest*.jar` file exists in `mods`.
-- Suggestions refresh while typing and use the current caret position.
-- Up/Down changes the selected completion while the list is open.
-- Tab applies the selected completion.
-- Escape closes the list.
-- Clicking a completion applies it.
-- The selected completion is shown as faint inline text when it extends the text at the end of the input.
-- Pelican's existing Up/Down command history continues to work whenever suggestions are closed.
+Suggestions use the existing Minecraft TCP port. Ordinary commands and logs continue over Wings. The browser never receives the server key. Anyone with the key and network access can query console-level completions, so restrict file and backup access. To rotate the key, stop the server, remove the key file and restart.
 
-## Protocol overview
+## Build and test
 
-The panel sends a tagged, Base64URL-encoded request containing the console text and caret position over the authenticated Wings console WebSocket. A Minecraft 26.2 dedicated-server mixin consumes that frame before it reaches the vanilla command queue, so suggestion lookups are never registered or executed as console commands. The mod returns the Brigadier replacement range, completion text, optional tooltip, and smart-usage hints in tagged, chunked console feedback. A small early WebSocket interceptor consumes request echoes and response frames before Pelican's terminal renderer sees them. Duplicate and stale requests are ignored in the browser.
+From `fabric-mod/`, use JDK 25 and run `sh gradlew build` on Linux or `.\gradlew.bat build` on Windows. Stonecutter writes the jars to `fabric-mod/build/libs/`. For one version, use a task such as `:1.21.11:build`. Run `node --test` from `pelican-cmd-suggest/` for the frontend tests.
 
-This design deliberately uses the server console command source. Suggestions therefore match what the panel operator can execute, rather than the permission set or position of an arbitrary online player.
+The [integration guide](test-env/README.md#automated-integration-tests) covers the Playwright console test, the live Minecraft matrix and local runs with `act`. GitHub Actions runs only on manual dispatch.
 
-The list follows the Minecraft client behavior: at most ten complete rows are rendered, wheel movement advances the row-aligned window, the box is sized to its longest completion, and Brigadier smart usage (for example `<objective> [add|set]`) is displayed separately.
-
-For readable protocol diagnostics, add `-Dpelicancmdsuggest.debug=true` before `-jar` in the server startup command. The mod will then log each input/caret pair and the raw Brigadier suggestions and smart-usage strings at INFO. Leave it disabled for normal use because registry-backed arguments can return large lists.
-
-## Local Pelican integration stack
-
-The repository includes a disposable Docker Desktop test environment under
-[`test-env`](test-env). It runs MariaDB, Redis, the Panel with this plugin baked
-in, and Wings without Traefik, TLS, or OAuth:
-
-```powershell
-.\test-env\bootstrap.ps1
-```
-
-The bootstrap is repeatable and creates the local administrator, installs the
-plugin, creates a Wings node and Minecraft allocation, generates Wings'
-`config.yml`, and starts the daemon. See [`test-env/README.md`](test-env/README.md)
-for credentials, teardown, and the Windows/Docker Desktop volume-path detail.
-
-The stack intentionally stops before importing an egg and creating a game
-server. That is the remaining boundary between the verified Panel/Wings setup
-and the full Minecraft 26.2 console-suggestion test.
+[Mod architecture and wire format](fabric-mod/README.md) | [MIT license](LICENSE)

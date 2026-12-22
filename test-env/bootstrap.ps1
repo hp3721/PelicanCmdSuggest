@@ -4,7 +4,11 @@ $ComposeFile = Join-Path $PSScriptRoot 'compose.yml'
 $AdminEmail = 'admin@example.test'
 $AdminUsername = 'admin'
 $AdminPassword = 'pelican-test-password'
-$WingsDataPath = '/var/lib/docker/volumes/pelican-cmd-suggest-test-wings-data/_data'
+$Project = if ($env:PCS_PROJECT) { $env:PCS_PROJECT } else { 'pelican-cmd-suggest-test' }
+if ($Project -eq 'pcs-e2e' -and $env:OS -eq 'Windows_NT') {
+    $env:PCS_WINGS_HOST = 'host-gateway'
+}
+$WingsDataPath = "/var/lib/docker/volumes/$Project-wings-data/_data"
 
 function Invoke-Compose {
     & docker compose -f $ComposeFile @args
@@ -20,7 +24,7 @@ Invoke-Compose up -d --build database cache panel
 Write-Host 'Waiting for the Panel health check...'
 $deadline = (Get-Date).AddMinutes(5)
 do {
-    $health = (& docker inspect --format '{{.State.Health.Status}}' pelican-cmd-suggest-test-panel-1 2>$null)
+    $health = (& docker inspect --format '{{.State.Health.Status}}' "$Project-panel-1" 2>$null)
     if ($health -eq 'healthy') { break }
     if ((Get-Date) -ge $deadline) {
         Invoke-Compose logs --tail=150 panel
@@ -71,6 +75,7 @@ if ($nodeExists -ne 'yes') {
         --daemonListeningPort=8089 `
         --daemonConnectingPort=8089 `
         --daemonSFTPPort=2022 `
+        --daemonSFTPAlias= `
         --daemonBase=$WingsDataPath
 }
 
