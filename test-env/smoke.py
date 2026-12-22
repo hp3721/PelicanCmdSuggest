@@ -11,7 +11,7 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASES = (ROOT / 'fabric-mod/releases.txt').read_text().split()
+RELEASES = (ROOT / 'mc-mod/releases.txt').read_text().split()
 LOADER = '0.20.1'
 
 
@@ -34,7 +34,7 @@ def download(url, dest=None):
         return json.loads(subprocess.check_output(cmd))
 
 
-LOADERS = json.loads((ROOT / 'fabric-mod/loaders.json').read_text())
+LOADERS = json.loads((ROOT / 'mc-mod/loaders.json').read_text())
 
 
 def launcher(version, folder, loader, java, installed):
@@ -105,7 +105,7 @@ def wait_for_status(port):
 
 def check(version, folder, loader='fabric', installed=False):
     prefix = '' if loader in ('fabric', 'quilt') else loader + '-'
-    jar, = (ROOT / 'fabric-mod/build/libs').glob(f'pelican-cmd-suggest-{prefix}{version}-*.jar')
+    jar, = (ROOT / 'mc-mod/build/libs').glob(f'pelican-cmd-suggest-{prefix}{version}-*.jar')
     (folder / 'mods').mkdir(exist_ok=True)
     shutil.copy(jar, folder / 'mods')
     (folder / 'eula.txt').write_text('eula=true\n')

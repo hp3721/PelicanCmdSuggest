@@ -20,7 +20,7 @@ def docker(*args):
 def main():
     if os.environ.get('PCS_PROJECT') != 'pcs-e2e':
         raise SystemExit('Set PCS_PROJECT=pcs-e2e and run bootstrap.ps1 first.')
-    jar, = (HERE.parent / 'fabric-mod/build/libs').glob('pelican-cmd-suggest-26.2-*.jar')
+    jar, = (HERE.parent / 'mc-mod/build/libs').glob('pelican-cmd-suggest-26.2-*.jar')
     if os.environ.get('MINECRAFT_EULA') != 'true':
         raise SystemExit('Set MINECRAFT_EULA=true only if you accept the Minecraft EULA.')
 

@@ -23,7 +23,7 @@ jobs:
           distribution: temurin
           java-version: '25'
       - run: sh gradlew --no-daemon build
-        working-directory: fabric-mod
+        working-directory: mc-mod
       - run: node --test
         working-directory: pelican-cmd-suggest
       - id: versions
@@ -31,7 +31,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: mods
-          path: fabric-mod/build/libs/pelican-cmd-suggest-*.jar
+          path: mc-mod/build/libs/pelican-cmd-suggest-*.jar
           if-no-files-found: error
           retention-days: 1
 
@@ -49,7 +49,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: mods
-          path: fabric-mod/build/libs
+          path: mc-mod/build/libs
       # Parallel act jobs share one tool cache. Prefer a preinstalled JDK there.
       - uses: actions/setup-java@v4
         if: env.ACT != 'true' || !env[format('JAVA{0}_HOME', matrix.java)]
@@ -72,7 +72,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: mods
-          path: fabric-mod/build/libs
+          path: mc-mod/build/libs
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

@@ -5,7 +5,7 @@ __pycache__/
 node_modules/
 public/build/
 *.zip
-fabric-mod/bin/
-fabric-mod/versions/
+mc-mod/bin/
+mc-mod/versions/
 test-env/test-results/
 test-env/playwright-report/

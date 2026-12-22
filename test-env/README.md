@@ -55,7 +55,7 @@ That keeps the path valid from both Wings and the Docker daemon.
 [The GitHub Actions workflow](../.github/workflows/integration.yml) runs only on manual dispatch. Start it from **Actions / Minecraft integration / Run workflow**. CI sets `MINECRAFT_EULA=true` for the disposable servers to accept the [Minecraft EULA](https://www.minecraft.net/eula) without prompting. No production login or server credentials are needed. The workflow builds the jars once and runs two kinds of tests.
 
 * **Console** boots Pelican 1.0.0, MariaDB, Redis and Wings. It creates a Minecraft egg, allocation and Fabric 26.2 server. The Panel writes the launcher and mod through Wings. Chromium signs in, waits for the authenticated Wings WebSocket, checks the live suggestions, rejects a request with an unexpected field, verifies automatic pairing after node cache eviction, presses Tab and Escape, and verifies that only the explicit `list` command is sent over Wings and that Minecraft replies.
-* **Minecraft** reads [releases.txt](../fabric-mod/releases.txt). Each matrix job starts one real server on loopback with the corresponding jar. It checks an ordinary status ping and uses the same PHP TCP client as the Panel for `tim`, `/tim` and `time `. The tests rotate the node identity while the server runs and verify rejection of old and unrelated keys. The matrix includes 53 Fabric releases (Ornithe on 1.13.x) and representative Forge, NeoForge and Quilt servers. The matrix continues after individual failures and limits concurrency to four jobs.
+* **Minecraft** reads [releases.txt](../mc-mod/releases.txt). Each matrix job starts one real server on loopback with the corresponding jar. It checks an ordinary status ping and uses the same PHP TCP client as the Panel for `tim`, `/tim` and `time `. The tests rotate the node identity while the server runs and verify rejection of old and unrelated keys. The matrix includes 53 Fabric releases (Ornithe on 1.13.x) and representative Forge, NeoForge and Quilt servers. The matrix continues after individual failures and limits concurrency to four jobs.
 
 ### Run the workflow locally with act on Windows
 
@@ -81,7 +81,7 @@ From the repository root, after accepting the Minecraft EULA, run the following 
 ```powershell
 $env:MINECRAFT_EULA = 'true'
 $env:PCS_PROJECT = 'pcs-e2e'
-.\fabric-mod\gradlew.bat -p fabric-mod :26.2:build
+.\mc-mod\gradlew.bat -p mc-mod :26.2:build
 npm ci --prefix test-env
 Push-Location test-env
 npx playwright install chromium --only-shell

@@ -10,4 +10,4 @@ Complete Minecraft commands in the Pelican 1.0.0 console using the running serve
 
 Keys are automatic. The Panel needs PHP OpenSSL, Wings file access and a direct TCP route to the primary Minecraft port. Use matching plugin and mod releases.
 
-[Supported versions and builds](fabric-mod/README.md) | [Integration tests](test-env/README.md#automated-integration-tests)
+[Supported versions and builds](mc-mod/README.md) | [Integration tests](test-env/README.md#automated-integration-tests)
