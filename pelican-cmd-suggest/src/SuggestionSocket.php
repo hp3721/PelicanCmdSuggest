@@ -64,7 +64,7 @@ final class SuggestionSocket
             stream_set_timeout($socket, 0, (int) ($remaining * 1000000));
             $chunk = fread($socket, $size - strlen($bytes));
             if ($chunk === false || $chunk === '') {
-                throw new RuntimeException('Incomplete reply');
+                throw new IncompleteReply('Incomplete reply');
             }
             $bytes .= $chunk;
         }

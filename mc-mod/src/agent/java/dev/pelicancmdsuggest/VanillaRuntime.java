@@ -1,6 +1,5 @@
 package dev.pelicancmdsuggest;
 
-import com.mojang.brigadier.CommandDispatcher;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.socket.SocketChannel;
 import java.io.IOException;
@@ -26,10 +25,5 @@ public final class VanillaRuntime {
                 && ctx.pipeline().get("pelican_suggestions") == null) {
             ctx.pipeline().addFirst("pelican_suggestions", new SuggestionDecoder());
         }
-    }
-
-    @SuppressWarnings("unchecked")
-    public static void capture(Object commands, Object dispatcher) {
-        PelicanCmdSuggestMod.captured.put(commands, (CommandDispatcher<Object>) dispatcher);
     }
 }

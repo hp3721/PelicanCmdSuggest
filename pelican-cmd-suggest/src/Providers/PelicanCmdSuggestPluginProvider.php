@@ -8,6 +8,7 @@ use App\Events\Server\Installed;
 use App\Services\Servers\ServerConfigurationStructureService;
 use Illuminate\Support\Facades\Event;
 use Red\PelicanCmdSuggest\AdminControls;
+use Red\PelicanCmdSuggest\NodeKeys;
 use Red\PelicanCmdSuggest\ServerInstaller;
 use Red\PelicanCmdSuggest\VanillaStartup;
 use Filament\Facades\Filament;
@@ -21,6 +22,7 @@ class PelicanCmdSuggestPluginProvider extends ServiceProvider
     public function boot(): void
     {
         AdminControls::boot();
+        Server::deleted(static fn (Server $server) => NodeKeys::forget($server));
         Event::listen(Installed::class, [ServerInstaller::class, 'installed']);
         $this->app->bind(ServerConfigurationStructureService::class, VanillaStartup::class);
 

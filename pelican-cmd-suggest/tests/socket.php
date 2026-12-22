@@ -3,6 +3,7 @@
 use Red\PelicanCmdSuggest\NodeKeys;
 use Red\PelicanCmdSuggest\SuggestionSocket;
 
+require __DIR__ . '/../src/IncompleteReply.php';
 require __DIR__ . '/../src/SuggestionSocket.php';
 
 require __DIR__ . '/../src/NodeKeys.php';
@@ -22,12 +23,20 @@ foreach ([$old, random_bytes(32)] as $invalid) {
     }
     throw new RuntimeException('Unexpected reply to invalid identity');
 }
-foreach (['tim' => 'time', '/tim' => 'time', 'time ' => 'set'] as $value => $expected) {
+// Exercise argument providers on a real server with no player connected.
+foreach ([
+    'tim' => 'time', '/tim' => 'time', 'time ' => 'set',
+    'whitelist a' => 'add', 'weather c' => 'clear',
+    'time set ' => 'day', 'time set d' => 'day', '/time set d' => 'day',
+    'gamemode c' => 'creative', 'help ' => null,
+] as $value => $expected) {
     $result = SuggestionSocket::query($argv[1], (int) $argv[2], $key, json_encode([
         'requestId' => 'test', 'value' => $value, 'cursor' => strlen($value),
     ], JSON_THROW_ON_ERROR));
-    if ($result['requestId'] !== 'test' || !in_array($expected, array_column($result['suggestions'], 'text'), true)) {
-        throw new RuntimeException("Missing completion for $value");
+    if ($result['requestId'] !== 'test' || !is_array($result['suggestions'])
+        || ($value === 'help ' && !$result['usage'] && !$result['suggestions'])
+        || ($expected !== null && !array_intersect([$expected, 'minecraft:' . $expected], array_column($result['suggestions'], 'text')))) {
+        throw new RuntimeException("Missing completion for [$value] " . json_encode($result));
     }
     echo "Passed [$value]\n";
 }

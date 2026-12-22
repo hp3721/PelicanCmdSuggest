@@ -66,6 +66,7 @@ public class SuggestionTest {
         CompletableFuture<JsonObject> reply = new CompletableFuture<>();
         CommandSuggestionService.request(tree, new Object(), request, reply::complete, () -> fail("lookup failed"));
         assertTrue(reply.isDone());
+        assertTrue(reply.join().get("start").getAsInt() >= 0);
     }
 
     @Test

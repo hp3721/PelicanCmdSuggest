@@ -138,6 +138,8 @@ final class ServerInstaller
                 }
                 $this->settings($server)->updateOrInsert(['server_id' => $server->id], ['enabled' => false]);
 
+                NodeKeys::forget($server);
+
                 return 'Suggestions disabled. Restart to unload the server integration.';
             }
             $jar = !$loader && !$version && isset($row->jar) ? $row->jar : $this->resolve($server, $loader, $version);

@@ -2,6 +2,7 @@
 
 namespace Red\PelicanCmdSuggest;
 
+use App\Models\Server;
 use App\Repositories\Daemon\DaemonFileRepository;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
@@ -9,16 +10,45 @@ use RuntimeException;
 
 final class NodeKeys
 {
-    public static function forServer(int $node, DaemonFileRepository $files): string
+    private static function sessionSlot(Server $server): string
     {
-        $slot = 'pelican-cmd-suggest:node:' . $node;
+        return 'pelican-cmd-suggest:session:' . $server->uuid;
+    }
+
+    public static function forget(Server $server): void
+    {
+        Cache::forget(self::sessionSlot($server));
+    }
+
+    public static function query(Server $server, DaemonFileRepository $files, string $host, string $body): array
+    {
+        $slot = 'pelican-cmd-suggest:node:' . $server->node_id;
         $encrypted = Cache::get($slot) ?? Cache::lock($slot . ':init', 10)->block(3,
             fn () => Cache::remember($slot, now()->addDays(30),
                 fn () => Crypt::encryptString(self::generate())));
 
-        return self::exchange(Crypt::decryptString($encrypted),
+        // Keep one encrypted entry per server. A node change or key rotation
+        // invalidates it without another round trip to Wings on a timer.
+        $session = self::sessionSlot($server);
+        $identity = hash('sha256', $slot . ':' . $encrypted);
+        $port = $server->allocation->port;
+        $cached = Cache::get($session);
+        if (($cached['identity'] ?? null) === $identity) {
+            try {
+                return SuggestionSocket::query($host, $port, Crypt::decryptString($cached['key']), $body);
+            } catch (IncompleteReply) {
+                // A restarted server closes the connection on an obsolete key.
+                Cache::forget($session);
+            }
+        }
+
+        $key = self::exchange(Crypt::decryptString($encrypted),
             fn () => $files->getContent('config/pelican-cmd-suggest.server.pub', 256),
             fn ($public) => $files->putContent('config/pelican-cmd-suggest.panel.pub', $public));
+        $reply = SuggestionSocket::query($host, $port, $key, $body);
+        Cache::forever($session, ['identity' => $identity, 'key' => Crypt::encryptString($key)]);
+
+        return $reply;
     }
 
     public static function generate(): string

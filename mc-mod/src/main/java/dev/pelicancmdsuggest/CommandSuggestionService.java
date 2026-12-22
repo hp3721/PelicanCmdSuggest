@@ -16,6 +16,9 @@ import com.mojang.brigadier.tree.LiteralCommandNode;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.IntFunction;
+import java.util.concurrent.CompletableFuture;
 
 final class CommandSuggestionService {
     private CommandSuggestionService() {}
@@ -44,10 +47,10 @@ final class CommandSuggestionService {
                 end = entry.getValue().getEnd();
             }
         }
-        JsonArray usage = collectUsage(dispatcher, parent, source);
+        JsonArray usage = collectUsage(dispatcher.getSmartUsage(parent, source));
         int usageStart = Math.min(inputCursor, offset + end + (end > 0 ? 1 : 0));
         dispatcher.getCompletionSuggestions(parse).whenComplete((suggestions, error) -> {
-            if (error != null) fail.run();
+            if (error != null) PelicanCmdSuggestMod.failed(error, fail);
             else reply.accept(response(requestId, suggestions, offset, usageStart, usage));
         });
         *///?} else {
@@ -57,17 +60,26 @@ final class CommandSuggestionService {
         StringReader reader = new StringReader(parseInput);
         reader.setCursor(1);
         ParseResults<Object> parse = dispatcher.parse(reader, source);
-        SuggestionContext<Object> context = parse.getContext().findSuggestionContext(parseCursor);
-        JsonArray usage = collectUsage(dispatcher, context.parent, source);
+        complete(requestId, parseCursor, responseOffset, parse, node -> dispatcher.getSmartUsage(node, source),
+            cursor -> dispatcher.getCompletionSuggestions(parse, cursor), reply, fail);
+        //?}
+    }
+
+    //? if >=1.14 {
+    static <S> void complete(String requestId, int parseCursor, int responseOffset, ParseResults<S> parse,
+            Function<CommandNode<S>, Map<CommandNode<S>, String>> smartUsage,
+            IntFunction<CompletableFuture<Suggestions>> compute, Consumer<JsonObject> reply, Runnable fail) {
+        SuggestionContext<S> context = parse.getContext().findSuggestionContext(parseCursor);
+        JsonArray usage = collectUsage(smartUsage.apply(context.parent));
         int usageStart = context.startPos;
 
         // At an exact literal boundary Minecraft shows the literal's child usage.
         if (usage.size() == 0) {
-            List<ParsedCommandNode<Object>> nodes = parse.getContext().getLastChild().getNodes();
+            List<ParsedCommandNode<S>> nodes = parse.getContext().getLastChild().getNodes();
             if (!nodes.isEmpty()) {
-                ParsedCommandNode<Object> lastNode = nodes.get(nodes.size() - 1);
+                ParsedCommandNode<S> lastNode = nodes.get(nodes.size() - 1);
                 if (lastNode.getRange().getEnd() == parseCursor) {
-                    JsonArray childUsage = collectUsage(dispatcher, lastNode.getNode(), source);
+                    JsonArray childUsage = collectUsage(smartUsage.apply(lastNode.getNode()));
                     if (childUsage.size() > 0) {
                         usage = childUsage;
                         usageStart = lastNode.getRange().getEnd();
@@ -79,20 +91,16 @@ final class CommandSuggestionService {
         JsonArray responseUsage = usage;
         int translatedUsageStart = Math.max(0, usageStart + responseOffset);
 
-        dispatcher.getCompletionSuggestions(parse, parseCursor).whenComplete((suggestions, error) -> {
-            if (error != null) fail.run();
+        compute.apply(parseCursor).whenComplete((suggestions, error) -> {
+            if (error != null) PelicanCmdSuggestMod.failed(error, fail);
             else reply.accept(response(requestId, suggestions, responseOffset, translatedUsageStart, responseUsage));
         });
-        //?}
     }
+    //?}
 
-    private static JsonArray collectUsage(
-        CommandDispatcher<Object> dispatcher,
-        CommandNode<Object> parent,
-        Object source
-    ) {
+    private static <S> JsonArray collectUsage(Map<CommandNode<S>, String> entries) {
         JsonArray usage = new JsonArray();
-        for (Map.Entry<CommandNode<Object>, String> entry : dispatcher.getSmartUsage(parent, source).entrySet()) {
+        for (Map.Entry<CommandNode<S>, String> entry : entries.entrySet()) {
             // Matches 26.2 CommandSuggestions: literals are suggestions;
             // argument nodes are smart-usage hints.
             if (!(entry.getKey() instanceof LiteralCommandNode<?>)) {
@@ -121,7 +129,7 @@ final class CommandSuggestionService {
 
         return SuggestionProtocol.response(
             requestId,
-            suggestions.getRange().getStart() + offset,
+            Math.max(0, suggestions.getRange().getStart() + offset),
             suggestions.getRange().getLength(),
             usageStart,
             usage,

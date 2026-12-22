@@ -20,20 +20,16 @@ import static org.objectweb.asm.Opcodes.*;
 /** Vanilla's bundler keeps game libraries out of the system class loader. */
 public final class VanillaAgent implements ClassFileTransformer {
     private static final String SERVER = "net/minecraft/server/MinecraftServer";
-    private static final String COMMANDS = "net/minecraft/commands/Commands";
     private static final String SINGLE = "(Ljava/lang/Object;)V";
-    private static final String PAIR = "(Ljava/lang/Object;Ljava/lang/Object;)V";
     private static final String HOOK = "pelican$suggestions";
 
     // Only JDK types cross the boundary between the system and game loaders.
-    public static volatile MethodHandle attach, install, capture;
+    public static volatile MethodHandle attach, install;
     private final String connection;
-    private final boolean commands;
     private ClassLoader game;
 
     private VanillaAgent(Properties properties) {
         connection = properties.getProperty("connection");
-        commands = Boolean.parseBoolean(properties.getProperty("commands"));
         if (connection == null || connection.isEmpty()) throw new IllegalArgumentException("Missing connection class");
     }
 
@@ -57,14 +53,13 @@ public final class VanillaAgent implements ClassFileTransformer {
         MethodType single = MethodType.methodType(void.class, Object.class);
         attach = lookup.findStatic(runtime, "attach", single);
         install = lookup.findStatic(runtime, "install", single);
-        if (commands) capture = lookup.findStatic(runtime, "capture", single.appendParameterTypes(Object.class));
         game = loader;
         return true;
     }
 
     @Override
     public byte[] transform(ClassLoader loader, String name, Class<?> type, ProtectionDomain domain, byte[] bytes) {
-        if (!connection.equals(name) && !SERVER.equals(name) && !(commands && COMMANDS.equals(name))) return null;
+        if (!connection.equals(name) && !SERVER.equals(name)) return null;
         try {
             if (!bind(loader)) return null;
             ClassReader reader = new ClassReader(bytes);
@@ -95,23 +90,10 @@ public final class VanillaAgent implements ClassFileTransformer {
                             super.visitInsn(opcode);
                         }
 
-                        @Override
-                        public void visitMethodInsn(int opcode, String owner, String called, String descriptor, boolean itf) {
-                            if (COMMANDS.equals(name) && opcode == INVOKESTATIC && "fromFullTree".equals(called)
-                                && "net/minecraft/commands/SuggestionBox".equals(owner)
-                                && "(Lcom/mojang/brigadier/CommandDispatcher;)Lnet/minecraft/commands/SuggestionBox;".equals(descriptor)) {
-                                // Leave the original dispatcher on the stack for fromFullTree.
-                                mv.visitInsn(DUP);
-                                mv.visitVarInsn(ALOAD, 0);
-                                mv.visitInsn(SWAP);
-                                mv.visitMethodInsn(INVOKESTATIC, name, HOOK, PAIR, false);
-                            }
-                            super.visitMethodInsn(opcode, owner, called, descriptor, itf);
-                        }
                     };
                 }
             }, 0);
-            bridge(writer, connection.equals(name) ? "install" : SERVER.equals(name) ? "attach" : "capture");
+            bridge(writer, connection.equals(name) ? "install" : "attach");
             return writer.toByteArray();
         } catch (Exception | LinkageError error) {
             System.err.println("Pelican could not instrument " + name + ": " + error);
@@ -122,8 +104,7 @@ public final class VanillaAgent implements ClassFileTransformer {
     // Resolve the handle through the system loader. A missing or failing hook must
     // return normally without changing the original method's stack or control flow.
     private static void bridge(ClassWriter writer, String field) {
-        boolean pair = "capture".equals(field);
-        String signature = pair ? PAIR : SINGLE;
+        String signature = SINGLE;
         MethodVisitor mv = writer.visitMethod(ACC_PRIVATE | ACC_STATIC | ACC_SYNTHETIC, HOOK, signature, null, null);
         Label start = new Label(), end = new Label(), failure = new Label();
         mv.visitCode();
@@ -138,7 +119,6 @@ public final class VanillaAgent implements ClassFileTransformer {
         mv.visitMethodInsn(INVOKEVIRTUAL, "java/lang/reflect/Field", "get", "(Ljava/lang/Object;)Ljava/lang/Object;", false);
         mv.visitTypeInsn(CHECKCAST, "java/lang/invoke/MethodHandle");
         mv.visitVarInsn(ALOAD, 0);
-        if (pair) mv.visitVarInsn(ALOAD, 1);
         mv.visitMethodInsn(INVOKEVIRTUAL, "java/lang/invoke/MethodHandle", "invokeExact", signature, false);
         mv.visitLabel(end);
         mv.visitInsn(RETURN);

@@ -35,13 +35,8 @@ final class SuggestionController
         $body = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
 
         try {
-            $allocation = $server->allocation;
-            $ip = $allocation->ip;
-            if ($ip === '0.0.0.0' || $ip === '::') {
-                $ip = $server->node->fqdn;
-            }
-            $key = NodeKeys::forServer($server->node_id, $files->setServer($server));
-            $result = SuggestionSocket::query($ip, $allocation->port, $key, $body);
+            $host = NodeConnection::host($server);
+            $result = NodeKeys::query($server, $files->setServer($server), $host, $body);
         } catch (Throwable) {
             return response()->json(['error' => 'Suggestions unavailable'], 503);
         }

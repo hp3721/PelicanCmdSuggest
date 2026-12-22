@@ -26,6 +26,7 @@ final class AdminControls
 
     public static function boot(): void
     {
+        NodeConnection::boot();
         CreateServer::registerCustomFormComponents('variables', ComponentPosition::Before,
             self::toggle()
                 ->default(true)

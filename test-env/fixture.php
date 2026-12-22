@@ -10,6 +10,8 @@ use App\Repositories\Daemon\DaemonFileRepository;
 use App\Repositories\Daemon\DaemonServerRepository;
 use App\Services\Servers\ServerCreationService;
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Support\Facades\DB;
+use Red\PelicanCmdSuggest\NodeConnection;
 use Red\PelicanCmdSuggest\ServerInstaller;
 use App\Services\Servers\ServerConfigurationStructureService;
 
@@ -30,21 +32,54 @@ if (in_array($argv[1], ['fingerprint', 'expire'], true)) {
     }
     exit(0);
 }
+if ($argv[1] === 'session') {
+    // Redis returns -1 for an existing key without a timer and -2 for a missing key.
+    $store = cache()->getStore();
+    echo $store->connection()->ttl($store->getPrefix() . 'pelican-cmd-suggest:session:' . $server->uuid);
+    exit(0);
+}
+if ($argv[1] === 'connections') {
+    DB::beginTransaction();
+    try {
+        $table = DB::table('pelican_cmd_suggest_nodes');
+        $table->where('node_id', $server->node_id)->delete();
+        foreach (['0.0.0.0', '::', '192.0.2.1'] as $ip) {
+            $server->allocation->ip = $ip;
+            $expected = $ip === '192.0.2.1' ? $ip : $server->node->fqdn;
+            if (NodeConnection::host($server) !== $expected) {
+                throw new RuntimeException("Wrong default route for $ip");
+            }
+        }
+        foreach (['docker' => $server->uuid, 'custom' => 'backend.internal'] as $strategy => $expected) {
+            $table->updateOrInsert(['node_id' => $server->node_id], ['strategy' => $strategy, 'host' => 'backend.internal']);
+            if (NodeConnection::host($server) !== $expected) {
+                throw new RuntimeException("Wrong route for $strategy");
+            }
+        }
+        foreach (['backend.internal', '10.0.0.1', 'fd00::1'] as $host) {
+            if (!NodeConnection::validHost($host)) throw new RuntimeException("Rejected $host");
+        }
+        foreach (['https://proxy', 'host:8080', 'host/path', ''] as $host) {
+            if (NodeConnection::validHost($host)) throw new RuntimeException("Accepted $host");
+        }
+    } finally {
+        DB::rollBack();
+    }
+    echo 'ok';
+    exit(0);
+}
 if ($argv[1] === 'id') {
     echo $server->id;
     exit(0);
 }
+if ($argv[1] === 'node') {
+    echo $server->node_id;
+    exit(0);
+}
 if ($argv[1] === 'restart') {
-    $daemon = app(DaemonServerRepository::class)->setServer($server);
-    $daemon->power('stop');
-    for ($i = 0; $i < 60; ++$i) {
-        if ($daemon->getState() === ContainerStatus::Offline) {
-            $daemon->power('start');
-            exit(0);
-        }
-        sleep(1);
-    }
-    throw new RuntimeException('Timed out restarting the test server');
+    // Wings can report offline before it releases the stop action lock.
+    app(DaemonServerRepository::class)->setServer($server)->power('restart')->throw();
+    exit(0);
 }
 if ($argv[1] === 'stop') {
     if ($server) {

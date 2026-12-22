@@ -11,8 +11,13 @@ public final class PelicanCmdSuggestMod {
     static final Logger LOGGER = Logger.getLogger("pelicancmdsuggest");
     private static volatile Object server;
     static java.util.Properties vanilla;
-    static final java.util.Map<Object, CommandDispatcher<Object>> captured =
-        java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+    private static final boolean DEBUG = Boolean.getBoolean("pelicancmdsuggest.debug");
+
+    static void failed(Throwable error, Runnable fail) {
+        LOGGER.log(DEBUG ? java.util.logging.Level.WARNING : java.util.logging.Level.FINE,
+            "Command suggestion lookup failed", error);
+        fail.run();
+    }
 
     public static synchronized void attach(Object instance) {
         if (server == null) ServerKeys.start();
@@ -36,32 +41,30 @@ public final class PelicanCmdSuggestMod {
         Runnable task = () -> {
             if (!active.getAsBoolean()) return;
             try {
-                Object source;
+                //? if >=26.4 {
+                ConsoleSuggestions.request((net.minecraft.server.MinecraftServer) instance, request, reply, fail);
+                //?} else {
+                /*Object source;
                 CommandDispatcher<Object> tree;
                 if (vanilla != null) {
                     source = instance.getClass().getMethod(vanilla.getProperty("source")).invoke(instance);
                     Object commands = instance.getClass().getMethod(vanilla.getProperty("tree")).invoke(instance);
-                    tree = Boolean.parseBoolean(vanilla.getProperty("commands"))
-                        ? captured.get(commands)
-                        : (CommandDispatcher<Object>) commands.getClass().getMethod(vanilla.getProperty("dispatcher")).invoke(commands);
+                    tree = (CommandDispatcher<Object>) commands.getClass().getMethod(vanilla.getProperty("dispatcher")).invoke(commands);
                 } else {
                     //? if mcp {
-                    /*source = instance.getClass().getMethod("func_195573_aM").invoke(instance);
+                    /^source = instance.getClass().getMethod("func_195573_aM").invoke(instance);
                     Object commands = instance.getClass().getMethod("func_195571_aL").invoke(instance);
-                    *///?} else if named {
+                    ^///?} else if named {
                     source = lookup(instance, "createCommandSourceStack", "m_129893_");
                     Object commands = lookup(instance, "getCommands", "m_129892_");
                     //?} else if >=1.14 {
-                    /*source = instance.getClass().getMethod("method_3739").invoke(instance);
+                    /^source = instance.getClass().getMethod("method_3739").invoke(instance);
                     Object commands = instance.getClass().getMethod("method_3734").invoke(instance);
-                    *///?} else {
-                    /*source = instance.getClass().getMethod("m_19411233").invoke(instance);
+                    ^///?} else {
+                    /^source = instance.getClass().getMethod("m_19411233").invoke(instance);
                     Object commands = instance.getClass().getMethod("m_27636421").invoke(instance);
-                    *///?}
-                    //? if >=26.4 {
-                    tree = ((DispatcherAccess) commands).pelican$getDispatcher();
-                    //?} else {
-                    /*//? if mcp {
+                    ^///?}
+                    //? if mcp {
                     /^String getter = "func_197054_a";
                     ^///?} else if named {
                     String getter = "getDispatcher";
@@ -71,12 +74,11 @@ public final class PelicanCmdSuggestMod {
                     /^String getter = "m_64635145";
                     ^///?}
                     tree = (CommandDispatcher<Object>) lookup(commands, getter, "m_82094_");
-                    *///?}
                 }
                 CommandSuggestionService.request(tree, source, request, reply, fail);
-            } catch (Exception | StackOverflowError e) {
-                LOGGER.fine(e.toString());
-                fail.run();
+                *///?}
+            } catch (Exception | StackOverflowError | LinkageError e) {
+                failed(e, fail);
             }
         };
         //? if >=1.14 {

@@ -54,6 +54,7 @@ test('Wings console and live Brigadier completion', async ({ page }) => {
             expect(bad.status()).toBe(422);
         }
         const data = await result.json();
+        console.log('Suggestion HTTP round trip', value, Math.round(result.request().timing().responseEnd), 'ms');
         expect(data.suggestions.map(s => s.text)).toContain(expected);
         await expect(page.getByRole('option', { name: expected, exact: true })).toBeVisible();
     }
@@ -79,6 +80,7 @@ test('Wings console and live Brigadier completion', async ({ page }) => {
     const gap = await dropdown.evaluate(list =>
         document.querySelector('#send-command').getBoundingClientRect().top - list.getBoundingClientRect().bottom);
     expect(Math.abs(gap - 4)).toBeLessThan(1);
+    expect(identity('session')).toBe('-1');
     const original = identity('fingerprint');
     expect(original).toMatch(/^[a-f0-9]{64}$/);
     await input.press('Tab');
@@ -96,6 +98,9 @@ test('Wings console and live Brigadier completion', async ({ page }) => {
     await expect(input).toHaveValue('time ');
     await input.press('Escape');
     await expect(dropdown).toBeHidden();
+    await complete('gamemode c', 'creative');
+    await input.press('Tab');
+    await expect(input).toHaveValue('gamemode creative');
     expect(identity('expire')).toBe(original);
     await complete('/tim', 'time');
     expect(identity('fingerprint')).not.toBe(original);
@@ -124,6 +129,21 @@ test('Wings console and live Brigadier completion', async ({ page }) => {
         await expect(toggle).toHaveAttribute('aria-checked', String(!on));
         await page.getByRole('button', { name: 'Submit', exact: true }).click();
         await expect(toggle).toBeHidden();
+        if (on) expect(identity('session')).toBe('-2');
         await expect(page.getByText(on ? /Suggestions disabled/ : /Suggestions enabled/).first()).toBeVisible();
+    }
+
+    await page.goto('http://localhost:8088/admin/nodes/' + identity('node'));
+    const strategy = page.locator('select[id$=".strategy"]');
+    for (const [previous, next] of [['default', 'custom'], ['custom', 'docker'], ['docker', 'default']]) {
+        await page.getByText('Command suggestions', { exact: true }).first().click();
+        await expect(strategy).toHaveValue(previous);
+        const host = page.getByLabel('Hostname or IP address');
+        if (previous === 'custom') await expect(host).toHaveValue('backend.internal');
+        await strategy.selectOption(next);
+        if (next === 'custom') await host.fill('backend.internal');
+        else await expect(host).toBeHidden();
+        await page.getByRole('button', { name: 'Submit', exact: true }).click();
+        await expect(strategy).toBeHidden();
     }
 });

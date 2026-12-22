@@ -3,6 +3,6 @@
     "minVersion": "0.8",
     "package": "dev.pelicancmdsuggest.mixin",
     "compatibilityLevel": "JAVA_8",
-    "mixins": ["ServerMixin", "ConnectionMixin"${commandsMixin}],
+    "mixins": ["ServerMixin", "ConnectionMixin"],
     "injectors": { "defaultRequire": 1 }
 }
