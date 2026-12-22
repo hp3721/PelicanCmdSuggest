@@ -55,13 +55,32 @@ test('Wings console and live Brigadier completion', async ({ page }) => {
     const identity = action => execFileSync('docker', ['exec', 'pcs-e2e-panel-1', 'php', '/tmp/fixture.php', action],
         { encoding: 'utf8' }).trim();
     await complete('tim', 'time');
+    const dropdown = page.getByRole('listbox');
+    const selected = dropdown.getByRole('option', { selected: true });
+    await expect(selected).toHaveText('time');
+    const suffix = page.locator('.pelican-cmd-suggest-inline-suffix');
+    await expect(suffix).toBeVisible();
+    await expect(suffix).toHaveText('e');
+    const gap = await dropdown.evaluate(list =>
+        document.querySelector('#send-command').getBoundingClientRect().top - list.getBoundingClientRect().bottom);
+    expect(Math.abs(gap - 4)).toBeLessThan(1);
     const original = identity('fingerprint');
     expect(original).toMatch(/^[a-f0-9]{64}$/);
     await input.press('Tab');
     await expect(input).toHaveValue('time');
     await complete('time ', 'set');
+    const options = dropdown.getByRole('option');
+    await expect(options.nth(1)).toBeVisible();
+    await expect(options.first()).toHaveAttribute('aria-selected', 'true');
+    await input.press('ArrowDown');
+    await expect(options.nth(1)).toHaveAttribute('aria-selected', 'true');
+    await expect(selected).toHaveCount(1);
+    await expect(input).toHaveValue('time ');
+    await input.press('ArrowUp');
+    await expect(options.first()).toHaveAttribute('aria-selected', 'true');
+    await expect(input).toHaveValue('time ');
     await input.press('Escape');
-    await expect(page.getByRole('listbox')).toBeHidden();
+    await expect(dropdown).toBeHidden();
     expect(identity('expire')).toBe(original);
     await complete('/tim', 'time');
     expect(identity('fingerprint')).not.toBe(original);
@@ -73,5 +92,11 @@ test('Wings console and live Brigadier completion', async ({ page }) => {
     await input.press('Enter');
     await expect.poll(() => commands).toEqual(['list']);
     await expect.poll(() => listedPlayers, { timeout: 15_000 }).toBe(true);
+    await expect(input).toHaveValue('');
+    await expect(dropdown).toBeHidden();
+    await input.press('ArrowUp');
+    await expect(input).toHaveValue('list');
+    await input.press('ArrowDown');
+    await expect(input).toHaveValue('');
     expect(commands).toEqual(['list']);
 });

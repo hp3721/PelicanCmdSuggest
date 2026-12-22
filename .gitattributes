@@ -1,0 +1,4 @@
+mc-mod/gradlew text eol=lf
+mc-mod/gradlew.bat text eol=crlf
+*.jar binary
+test-env/panel.env text eol=lf

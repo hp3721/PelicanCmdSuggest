@@ -24,9 +24,9 @@ repositories {
 def brigadier = stonecutter.eval(mc, '<1.14') ? '0.1.27' : '1.0.17'
 dependencies {
     if (mcp) {
-        compileOnly 'net.minecraftforge:forge:1.16.5-36.2.42:universal@jar'
+        compileOnly "net.minecraftforge:forge:${gradle.ext.forgeVersions['1.16.5']}:universal@jar"
         compileOnly 'org.apache.commons:commons-lang3:3.10'
-    } else if (legacyForge) compileOnly('net.minecraftforge:javafmllanguage:1.17.1-37.1.1') { transitive = false }
+    } else if (legacyForge) compileOnly("net.minecraftforge:javafmllanguage:${gradle.ext.forgeVersions['1.17.1']}") { transitive = false }
     compileOnly 'net.fabricmc:sponge-mixin:0.17.4+mixin.0.8.7'
     compileOnly "com.mojang:brigadier:${brigadier}"
     compileOnly 'com.google.code.gson:gson:2.8.0'

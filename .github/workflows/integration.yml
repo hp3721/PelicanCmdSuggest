@@ -26,12 +26,20 @@ jobs:
         working-directory: mc-mod
       - run: node --test
         working-directory: pelican-cmd-suggest
+      - run: python3 test-env/package_release.py
       - id: versions
         run: python3 test-env/smoke.py --github-output
       - uses: actions/upload-artifact@v4
         with:
           name: mods
           path: mc-mod/build/libs/pelican-cmd-suggest-*.jar
+          if-no-files-found: error
+          retention-days: 1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: distributions
+          path: mc-mod/build/distributions/
           if-no-files-found: error
           retention-days: 1
 
@@ -65,7 +73,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      PCS_PROJECT: pcs-e2e
       MINECRAFT_EULA: 'true'
     steps:
       - uses: actions/checkout@v4
@@ -78,9 +85,7 @@ jobs:
           node-version: '22'
       - run: npm ci && npx playwright install --with-deps chromium --only-shell
         working-directory: test-env
-      - run: ./test-env/bootstrap.ps1
-        shell: pwsh
+      - run: python3 test-env/stack.py up --ci
       - run: python3 test-env/e2e.py
       - if: always()
-        run: ./test-env/stop.ps1 -DeleteData:(!$env:ACT)
-        shell: pwsh
+        run: python3 test-env/stack.py down --ci ${{ !env.ACT && '--delete-data' || '' }}

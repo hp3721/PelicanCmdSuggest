@@ -1,25 +1,5 @@
 name: ${PCS_PROJECT:-pelican-cmd-suggest-test}
 
-x-panel-environment: &panel-environment
-  APP_ENV: local
-  APP_DEBUG: "true"
-  APP_URL: http://localhost:8088
-  APP_INSTALLED: "true"
-  APP_KEY: 0123456789abcdef0123456789abcdef
-  BEHIND_PROXY: "true"
-  CACHE_STORE: redis
-  SESSION_DRIVER: redis
-  QUEUE_CONNECTION: redis
-  REDIS_HOST: cache
-  DB_CONNECTION: mariadb
-  DB_HOST: database
-  DB_PORT: "3306"
-  DB_DATABASE: panel
-  DB_USERNAME: pelican
-  DB_PASSWORD: pelican-test-password
-  MAIL_DRIVER: log
-  XDG_DATA_HOME: /pelican-data
-
 services:
   database:
     image: mariadb:10.11
@@ -50,14 +30,10 @@ services:
       retries: 20
 
   panel:
-    build:
-      context: ..
-      dockerfile: test-env/Dockerfile.panel
-      args:
-        PANEL_IMAGE: ${PANEL_IMAGE:-ghcr.io/pelican-dev/panel:v1.0.0}
+    image: ${PANEL_IMAGE:-ghcr.io/pelican-dev/panel:v1.0.0}
     restart: unless-stopped
+    env_file: panel.env
     environment:
-      <<: *panel-environment
       PCS_PROJECT: ${PCS_PROJECT:-pelican-cmd-suggest-test}
     depends_on:
       database:
