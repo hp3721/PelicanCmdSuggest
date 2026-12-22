@@ -23,16 +23,35 @@ final class ServerInstaller
         return json_decode(file_get_contents(self::JARS . 'manifest.json'), true, flags: JSON_THROW_ON_ERROR);
     }
 
-    public function versions(): array
+    public function selection(Server $server): array
     {
-        $versions = [];
-        foreach (array_keys($this->manifest()) as $name) {
-            if (preg_match('/^pelican-cmd-suggest-([0-9.]+)-/', $name, $match)) {
-                $versions[] = $match[1];
+        $jar = $this->settings($server)->value('jar');
+        $running = null;
+        if ($server->isInstalled() && !$server->isInConflictState()) {
+            try {
+                if ($server->retrieveStatus()->isStartingOrRunning()) {
+                    $log = $this->files->setServer($server)->getContent('logs/latest.log', 1024 * 1024);
+                    if (preg_match('/Starting minecraft server version (\d+\.\d+(?:\.\d+)?)\s*$/im', $log, $match)) {
+                        $running = $match[1];
+                    }
+                }
+            } catch (Throwable) {
+                // Missing or oversized logs must not prevent configuring the server.
             }
         }
 
-        return $versions;
+        $loader = $this->eggLoader($server);
+        $installed = null;
+        if ($jar && preg_match('/^pelican-cmd-suggest-(?:(vanilla|forge|neoforge)-)?([\d.]+)-[\d.]+\.jar$/D', $jar, $match)) {
+            $loader = $match[1] ?: ($loader === 'quilt' ? 'quilt' : 'fabric');
+            $installed = $match[2];
+        }
+        $configured = $this->configuredVersion($server);
+
+        return [
+            'loader' => $loader,
+            'version' => $running ?? ($configured && strtolower($configured) !== 'latest' ? $configured : $installed),
+        ];
     }
 
     private function settings(Server $server)
@@ -85,25 +104,29 @@ final class ServerInstaller
         return null;
     }
 
+    private function eggLoader(Server $server): ?string
+    {
+        preg_match_all('/\b(vanilla|fabric|quilt|neoforge|forge)\b/i', $server->egg->name, $matches);
+
+        return count($matches[0]) === 1 ? strtolower($matches[0][0]) : null;
+    }
+
+    private function configuredVersion(Server $server): ?string
+    {
+        $versions = $server->variables
+            ->whereIn('env_variable', ['MINECRAFT_VERSION', 'MC_VERSION', 'SERVER_VERSION'])
+            ->map(fn ($variable) => $variable->server_value ?? $variable->default_value)
+            ->filter()->unique();
+
+        return $versions->count() === 1 ? $versions->first() : null;
+    }
+
     private function resolve(Server $server, ?string $loader, ?string $version): ?string
     {
-        if (!$loader) {
-            preg_match_all('/\b(vanilla|fabric|quilt|neoforge|forge)\b/i', $server->egg->name, $matches);
-            if (count($matches[0]) !== 1) {
-                return null;
-            }
-            $loader = strtolower($matches[0][0]);
-        }
+        $loader ??= $this->eggLoader($server);
         if (!$version) {
-            $versions = $server->variables
-                ->whereIn('env_variable', ['MINECRAFT_VERSION', 'MC_VERSION', 'SERVER_VERSION'])
-                ->map(fn ($variable) => $variable->server_value ?? $variable->default_value)
-                ->unique();
-            if ($versions->count() !== 1) {
-                return null;
-            }
-            $version = $versions->first();
-            if (is_string($version) && strtolower($version) === 'latest') {
+            $version = $this->configuredVersion($server);
+            if ($version && strtolower($version) === 'latest') {
                 $version = Cache::remember('pcs:latest-release', 600, static fn () => Http::timeout(4)
                     ->get('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json')
                     ->throw()->json('latest.release'));
@@ -144,7 +167,7 @@ final class ServerInstaller
             }
             $jar = !$loader && !$version && isset($row->jar) ? $row->jar : $this->resolve($server, $loader, $version);
             if (!$jar || !isset($this->manifest()[$jar])) {
-                return 'Choose the exact loader and Minecraft version under Command suggestions.';
+                return 'Choose the exact loader and Minecraft version under Command Suggestions.';
             }
             if (str_starts_with($jar, self::PREFIX . 'vanilla-') && !VanillaStartup::supports($server->startup)) {
                 return 'Vanilla requires a direct java startup command.';

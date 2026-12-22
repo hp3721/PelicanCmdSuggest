@@ -23,7 +23,7 @@ final class NodeConnection
         foreach ([ViewNode::class, EditNode::class] as $page) {
             $page::registerCustomHeaderActions(HeaderActionPosition::Before,
                 Action::make('pelicanSuggestionConnection')
-                    ->label('Command suggestions')
+                    ->label('Command Suggestions')
                     ->visible(static fn (Node $record): bool => NodeResource::canEdit($record))
                     ->fillForm(static fn (Node $record): array => (array) DB::table(self::TABLE)
                         ->where('node_id', $record->id)->first(['strategy', 'host']) + ['strategy' => 'default'])

@@ -123,11 +123,20 @@ test('Wings console and live Brigadier completion', async ({ page }) => {
     expect(commands).toEqual(['list']);
     // The admin switch changes only this server and never sends a console command.
     await page.goto(`http://localhost:8088/admin/servers/${process.env.PCS_SERVER_ID}`);
+    const settings = page.getByRole('button', { name: 'Command Suggestions', exact: true });
+    await expect(settings).toHaveCount(0);
+    await page.goto(page.url() + '/edit');
+    await expect(settings).toBeHidden();
+    await page.getByRole('tab', { name: 'Actions', exact: true }).click();
+    await expect(settings).toBeVisible();
     for (const on of [true, false]) {
-        await page.getByText('Command suggestions', { exact: true }).first().click();
+        await settings.click();
         const toggle = page.getByRole('switch', { name: 'Enable console command suggestions' });
         await expect(toggle).toHaveAttribute('aria-checked', String(on));
+        const version = page.getByRole('textbox', { name: 'Minecraft version', exact: true });
+        if (on) await expect(version).toHaveValue(process.env.PCS_VERSION);
         await toggle.click();
+        if (!on) await expect(version).toHaveValue(process.env.PCS_VERSION);
         await expect(toggle).toHaveAttribute('aria-checked', String(!on));
         await page.getByRole('button', { name: 'Submit', exact: true }).click();
         await expect(toggle).toBeHidden();
@@ -138,7 +147,7 @@ test('Wings console and live Brigadier completion', async ({ page }) => {
     await page.goto('http://localhost:8088/admin/nodes/' + identity('node'));
     const strategy = page.locator('select[id$=".strategy"]');
     for (const [previous, next] of [['default', 'custom'], ['custom', 'docker'], ['docker', 'default']]) {
-        await page.getByText('Command suggestions', { exact: true }).first().click();
+        await page.getByText('Command Suggestions', { exact: true }).first().click();
         await expect(strategy).toHaveValue(previous);
         const host = page.getByLabel('Hostname or IP address');
         if (previous === 'custom') await expect(host).toHaveValue('backend.internal');

@@ -3,19 +3,19 @@
 namespace Red\PelicanCmdSuggest;
 
 use App\Enums\ComponentPosition;
-use App\Enums\HeaderActionPosition;
 use App\Enums\ServerState;
 use App\Filament\Admin\Resources\Servers\Pages\CreateServer;
 use App\Filament\Admin\Resources\Servers\Pages\EditServer;
-use App\Filament\Admin\Resources\Servers\Pages\ViewServer;
 use App\Filament\Admin\Resources\Servers\ServerResource;
 use App\Models\Egg;
 use App\Models\Server;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Resources\Events\RecordCreated;
+use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Utilities\Get;
 use Illuminate\Support\Facades\Event;
 use Throwable;
@@ -47,14 +47,14 @@ final class AdminControls
             }
         });
 
-        foreach ([ViewServer::class, EditServer::class] as $page) {
-            $page::registerCustomHeaderActions(HeaderActionPosition::Before,
+        EditServer::registerCustomFormComponents('server_actions', ComponentPosition::Append,
+            Actions::make([
                 Action::make('pelicanCommandSuggestions')
-                    ->label('Command suggestions')
+                    ->label('Command Suggestions')
                     ->visible(static fn (Server $record): bool => self::canManage($record))
                     ->fillForm(static fn (Server $record): array => [
                         self::FIELD => app(ServerInstaller::class)->enabled($record),
-                    ])
+                    ] + app(ServerInstaller::class)->selection($record))
                     ->schema([
                         self::toggle()->live(),
                         Select::make('loader')
@@ -68,23 +68,18 @@ final class AdminControls
                                 'neoforge' => 'NeoForge',
                             ])
                             ->visible(static fn (Get $get): bool => (bool) $get(self::FIELD)),
-                        Select::make('version')
+                        TextInput::make('version')
                             ->label('Minecraft version')
-                            ->placeholder('Use previous selection or detect')
-                            ->searchable()
-                            ->options(static function (): array {
-                                $versions = app(ServerInstaller::class)->versions();
-
-                                return array_combine($versions, $versions);
-                            })
+                            ->placeholder('Detect automatically')
+                            ->regex('/^\d+\.\d+(?:\.\d+)?$/D')
                             ->visible(static fn (Get $get): bool => (bool) $get(self::FIELD)),
                     ])
                     ->action(static function (Server $record, array $data): void {
                         abort_unless(self::canManage($record), 403);
                         self::apply($record, $data[self::FIELD], $data['loader'] ?? null, $data['version'] ?? null);
-                    })
-            );
-        }
+                    }),
+            ])->columnSpan(3)->fullWidth()
+        );
     }
 
     private static function isMinecraft(?Egg $egg): bool
