@@ -26,7 +26,8 @@ jobs:
         working-directory: mc-mod
       - run: node --test
         working-directory: pelican-cmd-suggest
-      - run: python3 test-env/package_release.py
+      - run: python3 -m unittest discover -s test-env -p 'test_*.py'
+      - run: SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) python3 test-env/package_release.py
       - id: versions
         run: python3 test-env/smoke.py --github-output
       - uses: actions/upload-artifact@v4

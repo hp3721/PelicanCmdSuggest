@@ -1,6 +1,9 @@
 """Package the current Stonecutter build and the installable Panel plugin."""
+from datetime import datetime, timezone
 import hashlib
 import json
+import os
+import time
 from zipfile import ZipFile, ZipInfo
 
 from targets import CONFIG, MOD, PLUGIN, ROOT, VERSION, ci_targets, jar_for, jars
@@ -11,10 +14,13 @@ OUTPUT = MOD / 'build/distributions'
 def archive(kind, files):
     OUTPUT.mkdir(parents=True, exist_ok=True)
     path = OUTPUT / f'{PLUGIN.name}-{kind}-{VERSION}.zip'
+    # Pelican preserves ZIP mtimes. OPcache needs a new timestamp on upgrade.
+    # Reproducible builds can supply the release commit's Unix timestamp.
+    epoch = int(os.environ.get('SOURCE_DATE_EPOCH', time.time()))
+    timestamp = datetime.fromtimestamp(epoch, timezone.utc).timetuple()[:6]
     with ZipFile(path, 'w') as bundle:
         for name, source in files:
-            # Fixed timestamps and Unix permissions keep host metadata out of releases.
-            entry = ZipInfo(name)
+            entry = ZipInfo(name, timestamp) if kind == 'panel' else ZipInfo(name)
             entry.create_system = 3
             entry.external_attr = 0o100644 << 16
             data = source if isinstance(source, bytes) else source.read_bytes()

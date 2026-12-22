@@ -168,6 +168,12 @@ class SuggestionController {
         clearTimeout(this.requestTimer);
 
         if (!force && currentRequestKey === this.resultKey) {
+            // Backspacing during the debounce can return to the unfiltered result.
+            if (this.suggestions !== this.allSuggestions) {
+                this.suggestions = this.allSuggestions;
+                this.selected = 0;
+                this.offset = 0;
+            }
             this.render();
             return;
         }
@@ -282,7 +288,12 @@ class SuggestionController {
         }
 
         const selectedSuggestion = this.suggestions[this.selected];
-        const compatible = this.allSuggestions.filter((suggestion) => this.apply(suggestion).startsWith(this.input.value));
+        const value = this.input.value;
+        const compatible = this.allSuggestions.filter((suggestion) => {
+            const completion = this.apply(suggestion);
+            // Brigadier omits completions that would leave the input unchanged.
+            return completion.length > value.length && completion.startsWith(value);
+        });
         if (compatible.length === 0) {
             return false;
         }

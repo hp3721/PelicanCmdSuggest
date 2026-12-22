@@ -4,7 +4,7 @@ Use one jar matching your Minecraft version. Restart after changes.
 
 - For **Fabric or Quilt**, put the plain version jar in `mods/`. Minecraft 1.13.x requires Ornithe Calamus mappings.
 - For **Forge or NeoForge**, put the corresponding loader jar in `mods/`.
-- For **vanilla**, put the vanilla agent beside the server jar and add `-javaagent:pelican-cmd-suggest-vanilla-26.2-2.0.1.jar` before `-jar`, using the matching filename.
+- For **vanilla**, put the vanilla agent beside the server jar and add `-javaagent:pelican-cmd-suggest-vanilla-26.2-2.0.2.jar` before `-jar`, using the matching filename.
 
 For debug logging, add `-Dpelicancmdsuggest.debug=true` before `-jar` and restart.
 
