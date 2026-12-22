@@ -8,19 +8,18 @@ final class SuggestionSocket
 {
     public static function query(string $host, int $port, string $key, string $body): array
     {
-        if (strlen($key) !== 64 || !ctype_xdigit($key)) {
+        if (strlen($key) !== 32) {
             throw new RuntimeException('Invalid server key');
         }
 
-        $key = hex2bin($key);
         $nonce = random_bytes(12);
         $ciphertext = openssl_encrypt(pack('N', time()) . $body, 'aes-256-gcm', $key,
-            OPENSSL_RAW_DATA, $nonce, $tag, 'PCS2/request');
+            OPENSSL_RAW_DATA, $nonce, $tag, 'PCS3/request');
         if ($ciphertext === false) {
             throw new RuntimeException('Cannot encrypt request');
         }
         $frame = $nonce . $ciphertext . $tag;
-        $pending = "\0PCS2" . pack('N', strlen($frame)) . $frame;
+        $pending = "\0PCS3" . pack('N', strlen($frame)) . $frame;
         $address = str_contains($host, ':') ? "[$host]" : $host;
         $socket = stream_socket_client("tcp://{$address}:{$port}", timeout: 1);
         if (!$socket) {
@@ -43,7 +42,7 @@ final class SuggestionSocket
             }
             $reply = self::read($socket, $size, $deadline);
             $json = openssl_decrypt(substr($reply, 12, -16), 'aes-256-gcm', $key, OPENSSL_RAW_DATA,
-                substr($reply, 0, 12), substr($reply, -16), 'PCS2/response' . $nonce);
+                substr($reply, 0, 12), substr($reply, -16), 'PCS3/response' . $nonce);
             if ($json === false) {
                 throw new RuntimeException('Invalid reply');
             }

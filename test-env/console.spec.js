@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { test, expect } from '@playwright/test';
 
 test('Wings console and live Brigadier completion', async ({ page }) => {
@@ -40,17 +41,30 @@ test('Wings console and live Brigadier completion', async ({ page }) => {
         await input.fill(value);
         const result = await response;
         expect(result.status()).toBe(200);
+        if (value === 'tim') {
+            const bad = await page.request.post(result.url(), {
+                headers: { 'X-CSRF-TOKEN': result.request().headers()['x-csrf-token'], Accept: 'application/json' },
+                data: { value, cursor: 3, requestId: 'invalid', command: 'list' },
+            });
+            expect(bad.status()).toBe(422);
+        }
         const data = await result.json();
         expect(data.suggestions.map(s => s.text)).toContain(expected);
         await expect(page.getByRole('option', { name: expected, exact: true })).toBeVisible();
     }
+    const identity = action => execFileSync('docker', ['exec', 'pcs-e2e-panel-1', 'php', '/tmp/fixture.php', action],
+        { encoding: 'utf8' }).trim();
     await complete('tim', 'time');
+    const original = identity('fingerprint');
+    expect(original).toMatch(/^[a-f0-9]{64}$/);
     await input.press('Tab');
     await expect(input).toHaveValue('time');
     await complete('time ', 'set');
     await input.press('Escape');
     await expect(page.getByRole('listbox')).toBeHidden();
+    expect(identity('expire')).toBe(original);
     await complete('/tim', 'time');
+    expect(identity('fingerprint')).not.toBe(original);
     await input.press('Tab');
     await expect(input).toHaveValue('/time');
     expect(commands).toEqual([]);

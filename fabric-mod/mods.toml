@@ -1,0 +1,18 @@
+modLoader="${language}"
+loaderVersion="[1,)"
+license="MIT"
+
+[[mods]]
+modId="pelicancmdsuggest"
+version="${version}"
+displayName="Pelican Command Suggestions"
+displayTest="IGNORE_ALL_VERSION"
+
+[[dependencies.pelicancmdsuggest]]
+modId="minecraft"
+${required}
+versionRange="[${minecraft}]"
+ordering="NONE"
+side="SERVER"
+
+${mixin}

@@ -20,6 +20,14 @@ if (getenv('PCS_PROJECT') !== 'pcs-e2e' || !app()->environment('local')) {
 }
 
 $server = Server::where('name', 'PCS Fabric CI')->first();
+if (in_array($argv[1], ['fingerprint', 'expire'], true)) {
+    $files = app(DaemonFileRepository::class)->setServer($server);
+    echo hash('sha256', $files->getContent('config/pelican-cmd-suggest.panel.pub', 256));
+    if ($argv[1] === 'expire') {
+        cache()->forget('pelican-cmd-suggest:node:' . $server->node_id);
+    }
+    exit(0);
+}
 if ($argv[1] === 'stop') {
     if ($server) {
         $daemon = app(DaemonServerRepository::class)->setServer($server);

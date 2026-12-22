@@ -9,16 +9,11 @@
     ],
     "license": "MIT",
     "environment": "server",
-    "entrypoints": {
-        "main": [
-            "dev.pelicancmdsuggest.PelicanCmdSuggestMod"
-        ]
-    },
     "mixins": [
         "pelicancmdsuggest.mixins.json"
     ],
     "depends": {
-        "fabricloader": ">=0.19.3",
+        "fabricloader": ">=0.15.0",
         "minecraft": "${minecraft}"
     }
 }

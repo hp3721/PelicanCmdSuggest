@@ -1,4 +1,5 @@
 .research/
+__pycache__/
 .gradle/
 **/build/
 node_modules/

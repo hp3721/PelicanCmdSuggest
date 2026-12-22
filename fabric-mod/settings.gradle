@@ -10,7 +10,11 @@ plugins {
 }
 rootProject.name = 'pelican-cmd-suggest'
 def releases = file('releases.txt').readLines()
+def loaders = new groovy.json.JsonSlurper().parse(file('loaders.json'))
 stonecutter.create(rootProject) {
     releases.each { version(it) }
+    loaders.each { loader, targets ->
+        targets.keySet().each { mc -> version(loader + '-' + mc, mc) }
+    }
     vcsVersion = '26.4.1'
 }

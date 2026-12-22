@@ -3,11 +3,18 @@ plugins {
 }
 
 def mc = stonecutter.current.version
+def loader = project.name.contains('-') ? project.name.split('-')[0] : 'fabric'
+stonecutter.constants.put('named', loader != 'fabric' || stonecutter.eval(mc, '>=26.1'))
+def legacyForge = loader == 'forge' && stonecutter.eval(mc, '<1.19')
+def mcp = legacyForge && stonecutter.eval(mc, '<1.17')
+stonecutter.constants.put('mcp', mcp)
+if (legacyForge) sourceSets.main.java.srcDir rootProject.file(mcp ? 'src/forge16/java' : 'src/forge/java')
 version = mod_version
 group = maven_group
 
 repositories {
     mavenCentral()
+    if (legacyForge) maven { url = 'https://maven.minecraftforge.net' }
     maven { url = 'https://maven.fabricmc.net' }
     maven { url = 'https://libraries.minecraft.net' }
 }
@@ -16,7 +23,10 @@ repositories {
 // names directly, so the resulting jar needs no additional remapping.
 def brigadier = stonecutter.eval(mc, '<1.14') ? '0.1.27' : '1.0.17'
 dependencies {
-    compileOnly "net.fabricmc:fabric-loader:${loader_version}"
+    if (mcp) {
+        compileOnly 'net.minecraftforge:forge:1.16.5-36.2.42:universal@jar'
+        compileOnly 'org.apache.commons:commons-lang3:3.10'
+    } else if (legacyForge) compileOnly('net.minecraftforge:javafmllanguage:1.17.1-37.1.1') { transitive = false }
     compileOnly 'net.fabricmc:sponge-mixin:0.17.4+mixin.0.8.7'
     compileOnly "com.mojang:brigadier:${brigadier}"
     compileOnly 'com.google.code.gson:gson:2.8.0'
@@ -28,7 +38,7 @@ dependencies {
 }
 
 tasks.withType(JavaCompile).configureEach {
-    options.release = 8
+    options.release = legacyForge && !mcp ? 16 : 8
     options.compilerArgs.addAll(['-proc:none', '-Xlint:-options'])
 }
 configurations.testImplementation.extendsFrom(configurations.compileOnly)
@@ -37,11 +47,25 @@ test { useJUnitPlatform() }
 processResources {
     def props = [version: version, minecraft: mc,
         commandsMixin: stonecutter.eval(mc, '>=26.4') ? ', "CommandsMixin"' : '']
+    if (loader != 'fabric') {
+        exclude 'fabric.mod.json'
+        def neo = loader == 'neoforge'
+        def modern = neo && stonecutter.eval(mc, '>=1.20.5')
+        props.language = legacyForge ? 'javafml' : 'lowcodefml'
+        props.mixin = neo ? '[[mixins]]\nconfig="pelicancmdsuggest.mixins.json"' : ''
+        props.required = modern ? 'type="required"' : 'mandatory=true'
+        from(rootProject.file('mods.toml')) {
+            into 'META-INF'
+            if (modern) rename 'mods.toml', 'neoforge.mods.toml'
+            expand props
+        }
+    }
     inputs.properties(props)
     filesMatching('*.json') { expand props }
 }
 
 jar {
-    archiveFileName = "${archive_base_name}-${mc}-${version}.jar"
+    if (loader == 'forge') manifest.attributes('MixinConfigs': 'pelicancmdsuggest.mixins.json')
+    archiveFileName = "${archive_base_name}-${project.name}-${version}.jar"
     destinationDirectory = rootProject.layout.buildDirectory.dir('libs')
 }

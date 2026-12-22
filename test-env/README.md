@@ -52,10 +52,10 @@ That keeps the path valid from both Wings and the Docker daemon.
 
 ## Automated integration tests
 
-[The GitHub Actions workflow](../.github/workflows/integration.yml) runs only on manual dispatch. Start it from **Actions ? Minecraft integration ? Run workflow**. CI sets `MINECRAFT_EULA=true` for the disposable servers to accept the [Minecraft EULA](https://www.minecraft.net/eula) without prompting. No production login or server credentials are needed. The workflow builds the jars once and runs two kinds of tests.
+[The GitHub Actions workflow](../.github/workflows/integration.yml) runs only on manual dispatch. Start it from **Actions / Minecraft integration / Run workflow**. CI sets `MINECRAFT_EULA=true` for the disposable servers to accept the [Minecraft EULA](https://www.minecraft.net/eula) without prompting. No production login or server credentials are needed. The workflow builds the jars once and runs two kinds of tests.
 
-* **Console** boots Pelican 1.0.0, MariaDB, Redis and Wings. It creates a Minecraft egg, allocation and Fabric 26.2 server. The Panel writes the launcher and mod through Wings. Chromium signs in, waits for the authenticated Wings WebSocket, checks the live suggestion responses, presses Tab and Escape, and verifies that only the explicit `list` command is sent over Wings and that Minecraft replies.
-* **Minecraft** reads [releases.txt](../fabric-mod/releases.txt). Each matrix job starts one real server on loopback with the corresponding jar. It checks an ordinary status ping and uses the same PHP TCP client as the Panel for `tim`, `/tim` and `time `. The 1.13.x jobs use Ornithe. The matrix continues after individual failures and limits concurrency to four jobs.
+* **Console** boots Pelican 1.0.0, MariaDB, Redis and Wings. It creates a Minecraft egg, allocation and Fabric 26.2 server. The Panel writes the launcher and mod through Wings. Chromium signs in, waits for the authenticated Wings WebSocket, checks the live suggestions, rejects a request with an unexpected field, verifies automatic pairing after node cache eviction, presses Tab and Escape, and verifies that only the explicit `list` command is sent over Wings and that Minecraft replies.
+* **Minecraft** reads [releases.txt](../fabric-mod/releases.txt). Each matrix job starts one real server on loopback with the corresponding jar. It checks an ordinary status ping and uses the same PHP TCP client as the Panel for `tim`, `/tim` and `time `. The tests rotate the node identity while the server runs and verify rejection of old and unrelated keys. The matrix includes 53 Fabric releases (Ornithe on 1.13.x) and representative Forge, NeoForge and Quilt servers. The matrix continues after individual failures and limits concurrency to four jobs.
 
 ### Run the workflow locally with act on Windows
 
@@ -96,4 +96,6 @@ The fixture stops Minecraft after the run. Repeat `python test-env/e2e.py` to re
 
 For a single version, build the matching jar with the wrapper, then select the server Java runtime shown by `python test-env/smoke.py --matrix` on PATH. Run `python test-env/smoke.py 1.21.11` with the same EULA variable. This needs PHP CLI with OpenSSL, or Docker Desktop on Windows if PHP isn't available. Each invocation uses a temporary world and stops the server on exit.
 
-For all releases, run the full Gradle build first. Set `JAVA8_HOME`, `JAVA17_HOME`, `JAVA21_HOME` and `JAVA25_HOME` to their respective JDK directories. With `MINECRAFT_EULA=true`, run `python test-env/smoke.py --all`. It starts two servers at a time by default. Set `PCS_JOBS` to adjust concurrency. Each server has a 2 GiB Java heap limit. Expect several gigabytes of downloads for the full run.
+For a loader-specific run, use `python test-env/smoke.py 1.20.1 forge`, `python test-env/smoke.py 1.21.1 neoforge` or `python test-env/smoke.py 26.2 quilt`. The script installs the selected loader in a temporary directory.
+
+For all Fabric releases, run the full Gradle build first. Set `JAVA8_HOME`, `JAVA17_HOME`, `JAVA21_HOME` and `JAVA25_HOME` to their respective JDK directories. With `MINECRAFT_EULA=true`, run `python test-env/smoke.py --all`. It starts two servers at a time by default. Set `PCS_JOBS` to adjust concurrency. Each server has a 2 GiB Java heap limit. Expect several gigabytes of downloads for the full run.

@@ -23,9 +23,15 @@ final class SuggestionController
         $body = $request->getContent();
         abort_if(strlen($body) > 16384, 413);
         $data = json_decode($body, true, 8);
-        abort_unless(is_string($data['value'] ?? null) && is_int($data['cursor'] ?? null)
-            && $data['cursor'] >= 0 && $data['cursor'] <= 4096
-            && is_string($data['requestId'] ?? null) && strlen($data['requestId']) <= 64, 422);
+        abort_unless(is_array($data) && count($data) === 3
+            && is_string($data['value'] ?? null) && is_int($data['cursor'] ?? null)
+            && is_string($data['requestId'] ?? null) && strlen($data['requestId']) <= 64
+            && !preg_match('/\p{Cc}/u', $data['value'] . $data['requestId']), 422);
+
+        // The browser and Brigadier both count UTF-16 code units.
+        $length = strlen(mb_convert_encoding($data['value'], 'UTF-16LE', 'UTF-8')) / 2;
+        abort_unless($length <= 4096 && $data['cursor'] >= 0 && $data['cursor'] <= $length, 422);
+        $body = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
 
         try {
             $allocation = $server->allocation;
@@ -33,7 +39,7 @@ final class SuggestionController
             if ($ip === '0.0.0.0' || $ip === '::') {
                 $ip = $server->node->fqdn;
             }
-            $key = $files->setServer($server)->getContent('config/pelican-cmd-suggest.key', 64);
+            $key = NodeKeys::forServer($server->node_id, $files->setServer($server));
             $result = SuggestionSocket::query($ip, $allocation->port, $key, $body);
         } catch (Throwable) {
             return response()->json(['error' => 'Suggestions unavailable'], 503);

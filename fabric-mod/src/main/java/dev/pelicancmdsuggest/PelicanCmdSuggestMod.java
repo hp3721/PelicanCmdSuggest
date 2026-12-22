@@ -2,63 +2,43 @@ package dev.pelicancmdsuggest;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.google.gson.JsonObject;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.security.SecureRandom;
 import java.util.concurrent.Executor;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
-import net.fabricmc.api.ModInitializer;
-import net.fabricmc.loader.api.FabricLoader;
 
-public final class PelicanCmdSuggestMod implements ModInitializer {
+public final class PelicanCmdSuggestMod {
     static final Logger LOGGER = Logger.getLogger("pelicancmdsuggest");
-    static volatile byte[] key;
     private static volatile Object server;
 
-    @Override
-    public void onInitialize() {
-        Path file = FabricLoader.getInstance().getConfigDir().resolve("pelican-cmd-suggest.key");
-        try {
-            if (Files.notExists(file)) {
-                byte[] secret = new byte[32];
-                new SecureRandom().nextBytes(secret);
-                Files.createDirectories(file.getParent());
-                // Wings serves editable text files, so store the key as hexadecimal.
-                StringBuilder hex = new StringBuilder(64);
-                for (byte b : secret) hex.append(String.format("%02x", b));
-                Files.write(file, hex.toString().getBytes(StandardCharsets.US_ASCII),
-                    java.nio.file.StandardOpenOption.CREATE_NEW);
-            }
-            if (Files.size(file) != 64) throw new IOException("Expected a 64-character key");
-            String hex = new String(Files.readAllBytes(file), StandardCharsets.US_ASCII);
-            if (!hex.matches("[0-9a-f]{64}")) throw new IOException("Invalid hexadecimal key");
-            byte[] secret = new byte[32];
-            for (int i = 0; i < secret.length; i++) {
-                secret[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
-            }
-            key = secret;
-        } catch (IOException e) {
-            LOGGER.warning("Suggestions disabled. Check " + file + " (" + e.getMessage() + ")");
-        }
+    public static synchronized void attach(Object instance) {
+        if (server == null) ServerKeys.start();
+        server = instance;
     }
 
-    public static void attach(Object instance) {
-        server = instance;
+    // Older Forge servers expose SRG names. These are fixed bindings, never request data.
+    private static Object lookup(Object owner, String name, String srg) throws ReflectiveOperationException {
+        try {
+            return owner.getClass().getMethod(name).invoke(owner);
+        } catch (NoSuchMethodException missing) {
+            return owner.getClass().getMethod(srg).invoke(owner);
+        }
     }
 
     // Resolve the production names in the server's namespace. Always fetch the
     // current command tree on the game thread, since /reload replaces it.
     @SuppressWarnings("unchecked")
-    static void suggest(JsonObject request, Consumer<JsonObject> reply, Runnable fail) throws Exception {
+    static void suggest(JsonObject request, BooleanSupplier active, Consumer<JsonObject> reply, Runnable fail) throws Exception {
         Object instance = server;
         Runnable task = () -> {
+            if (!active.getAsBoolean()) return;
             try {
-                //? if >=26.1 {
-                Object source = instance.getClass().getMethod("createCommandSourceStack").invoke(instance);
-                Object commands = instance.getClass().getMethod("getCommands").invoke(instance);
+                //? if mcp {
+                /*Object source = instance.getClass().getMethod("func_195573_aM").invoke(instance);
+                Object commands = instance.getClass().getMethod("func_195571_aL").invoke(instance);
+                *///?} else if named {
+                Object source = lookup(instance, "createCommandSourceStack", "m_129893_");
+                Object commands = lookup(instance, "getCommands", "m_129892_");
                 //?} else if >=1.14 {
                 /*Object source = instance.getClass().getMethod("method_3739").invoke(instance);
                 Object commands = instance.getClass().getMethod("method_3734").invoke(instance);
@@ -69,17 +49,19 @@ public final class PelicanCmdSuggestMod implements ModInitializer {
                 //? if >=26.4 {
                 CommandDispatcher<Object> tree = ((DispatcherAccess) commands).pelican$getDispatcher();
                 //?} else {
-                /*//? if >=26.1 {
+                /*//? if mcp {
+                /^String getter = "func_197054_a";
+                ^///?} else if named {
                 String getter = "getDispatcher";
                 //?} else if >=1.14 {
                 /^String getter = "method_9235";
                 ^///?} else {
                 /^String getter = "m_64635145";
                 ^///?}
-                CommandDispatcher<Object> tree = (CommandDispatcher<Object>) commands.getClass().getMethod(getter).invoke(commands);
+                CommandDispatcher<Object> tree = (CommandDispatcher<Object>) lookup(commands, getter, "m_82094_");
                 *///?}
                 CommandSuggestionService.request(tree, source, request, reply, fail);
-            } catch (Exception e) {
+            } catch (Exception | StackOverflowError e) {
                 LOGGER.fine(e.toString());
                 fail.run();
             }

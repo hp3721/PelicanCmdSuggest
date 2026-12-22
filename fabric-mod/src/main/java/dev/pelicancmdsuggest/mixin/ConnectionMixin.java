@@ -8,7 +8,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-//? if >=26.1 {
+//? if mcp {
+/*@Mixin(targets = "net.minecraft.network.NetworkManager", remap = false)
+*///?} else if named {
 @Mixin(targets = "net.minecraft.network.Connection", remap = false)
 //?} else if >=1.14 {
 /*@Mixin(targets = "net.minecraft.class_2535", remap = false)

@@ -28,9 +28,44 @@ public class SuggestionTest {
         EmbeddedChannel channel = new EmbeddedChannel(new SuggestionDecoder());
         channel.writeInbound(Unpooled.wrappedBuffer(new byte[] { 0, 'P' }));
         assertTrue(channel.isActive());
-        channel.writeInbound(Unpooled.wrappedBuffer(new byte[] { 'C', 'S', '2', 1, 0, 0, 0 }));
+        channel.writeInbound(Unpooled.wrappedBuffer(new byte[] { 'C', 'S', '3', 1, 0, 0, 0 }));
         assertFalse(channel.isActive());
         assertFalse(channel.finishAndReleaseAll());
+    }
+
+    @Test
+    public void rejectsStaleAndReplayedRequests() {
+        long now = System.currentTimeMillis() / 1000;
+        byte[] nonce = new byte[12];
+        assertFalse(SuggestionDecoder.accept(nonce, now - 60));
+        assertFalse(SuggestionDecoder.accept(nonce, now + 60));
+        assertTrue(SuggestionDecoder.accept(nonce, now));
+        assertFalse(SuggestionDecoder.accept(nonce.clone(), now));
+    }
+
+    @Test
+    public void requiresFlatTypedLookup() throws Exception {
+        String start = "{\"requestId\":\"test\",\"cursor\":1,\"value\":";
+        assertNotNull(SuggestionDecoder.parse(start + "\"t\"}"));
+        for (String ending : new String[] {"1}", "[]}", "null}", "\"\"}", "\"a\\nb\"}",
+                "\"a\",\"value\":\"b\"}", "\"t\",\"command\":\"list\"}"}) {
+            assertNull(SuggestionDecoder.parse(start + ending));
+        }
+    }
+
+    @Test
+    public void exactCommandNeverRuns() {
+        CommandDispatcher<Object> tree = new CommandDispatcher<>();
+        tree.register(LiteralArgumentBuilder.literal("list").executes(context -> {
+            throw new AssertionError("Completion executed a command");
+        }));
+        JsonObject request = new JsonObject();
+        request.addProperty("requestId", "test");
+        request.addProperty("cursor", 4);
+        request.addProperty("value", "list");
+        CompletableFuture<JsonObject> reply = new CompletableFuture<>();
+        CommandSuggestionService.request(tree, new Object(), request, reply::complete, () -> fail("lookup failed"));
+        assertTrue(reply.isDone());
     }
 
     @Test
