@@ -23,9 +23,10 @@ final class NodeKeys
     public static function query(Server $server, DaemonFileRepository $files, string $host, string $body): array
     {
         $slot = 'pelican-cmd-suggest:node:' . $server->node_id;
-        $encrypted = Cache::get($slot) ?? Cache::lock($slot . ':init', 10)->block(3,
-            fn () => Cache::remember($slot, now()->addDays(30),
-                fn () => Crypt::encryptString(self::generate())));
+        // Preserve an existing node identity while removing its old cache expiry.
+        $encrypted = Cache::get($slot . ':identity') ?? Cache::lock($slot . ':init', 10)->block(3,
+            fn () => Cache::rememberForever($slot . ':identity',
+                fn () => Cache::pull($slot) ?? Crypt::encryptString(self::generate())));
 
         // Keep one encrypted entry per server. A node change or key rotation
         // invalidates it without another round trip to Wings on a timer.

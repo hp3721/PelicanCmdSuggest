@@ -24,18 +24,20 @@ if (getenv('PCS_PROJECT') !== 'pcs-e2e' || !app()->environment('local')) {
 }
 
 $server = Server::where('name', 'PCS Fabric CI')->first();
-if (in_array($argv[1], ['fingerprint', 'expire'], true)) {
+if (in_array($argv[1], ['fingerprint', 'rotate'], true)) {
     $files = app(DaemonFileRepository::class)->setServer($server);
     echo hash('sha256', $files->getContent('config/pelican-cmd-suggest.panel.pub', 256));
-    if ($argv[1] === 'expire') {
-        cache()->forget('pelican-cmd-suggest:node:' . $server->node_id);
+    if ($argv[1] === 'rotate') {
+        cache()->forget('pelican-cmd-suggest:node:' . $server->node_id . ':identity');
     }
     exit(0);
 }
-if ($argv[1] === 'session') {
+if (in_array($argv[1], ['session', 'identity'], true)) {
     // Redis returns -1 for an existing key without a timer and -2 for a missing key.
     $store = cache()->getStore();
-    echo $store->connection()->ttl($store->getPrefix() . 'pelican-cmd-suggest:session:' . $server->uuid);
+    $key = $argv[1] === 'session' ? 'pelican-cmd-suggest:session:' . $server->uuid
+        : 'pelican-cmd-suggest:node:' . $server->node_id . ':identity';
+    echo $store->connection()->ttl($store->getPrefix() . $key);
     exit(0);
 }
 if ($argv[1] === 'connections') {

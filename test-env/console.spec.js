@@ -80,6 +80,7 @@ test('Wings console and live Brigadier completion', async ({ page }) => {
     const gap = await dropdown.evaluate(list =>
         document.querySelector('#send-command').getBoundingClientRect().top - list.getBoundingClientRect().bottom);
     expect(Math.abs(gap - 4)).toBeLessThan(1);
+    expect(identity('identity')).toBe('-1');
     expect(identity('session')).toBe('-1');
     const original = identity('fingerprint');
     expect(original).toMatch(/^[a-f0-9]{64}$/);
@@ -101,9 +102,10 @@ test('Wings console and live Brigadier completion', async ({ page }) => {
     await complete('gamemode c', 'creative');
     await input.press('Tab');
     await expect(input).toHaveValue('gamemode creative');
-    expect(identity('expire')).toBe(original);
+    expect(identity('rotate')).toBe(original);
     await complete('/tim', 'time');
     expect(identity('fingerprint')).not.toBe(original);
+    expect(identity('identity')).toBe('-1');
     await input.press('Tab');
     await expect(input).toHaveValue('/time');
     expect(commands).toEqual([]);
