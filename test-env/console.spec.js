@@ -24,6 +24,11 @@ test('Wings console and live Brigadier completion', async ({ page }) => {
         });
     });
 
+    const probes = [];
+    page.on('response', response => {
+        if (response.url().endsWith('/command-suggestions') && response.request().method() === 'POST'
+            && response.request().postDataJSON().value === 'ti') probes.push(response.status());
+    });
     await page.goto(url);
     await page.locator('input[id$=".login"]').fill('admin@example.test');
     await page.locator('input[type=password]').fill('pelican-test-password');
@@ -54,6 +59,16 @@ test('Wings console and live Brigadier completion', async ({ page }) => {
     }
     const identity = action => execFileSync('docker', ['exec', 'pcs-e2e-panel-1', 'php', '/tmp/fixture.php', action],
         { encoding: 'utf8' }).trim();
+    if (process.env.PCS_LOADER === 'fabric') {
+        await input.fill('tim');
+        await expect.poll(() => probes.length, { timeout: 15_000 }).toBeGreaterThan(0);
+        expect(probes).not.toContain(200);
+        await expect(page.locator('.pelican-cmd-suggest-list, .pelican-cmd-suggest-inline')).toHaveCount(0);
+        await input.fill('');
+        identity('restart');
+        await input.focus();
+        await expect.poll(() => probes.includes(200), { timeout: 75_000 }).toBe(true);
+    }
     await complete('tim', 'time');
     const dropdown = page.getByRole('listbox');
     const selected = dropdown.getByRole('option', { selected: true });

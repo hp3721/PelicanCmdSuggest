@@ -13,11 +13,35 @@ const RESPONSE_TIMEOUT_MS = 10_000;
 window.__pelicanCmdSuggestRuntime?.destroy?.();
 
 let controller = null;
+let target = null;
+let probe = null;
+let retryAt = 0;
+const HEALTH_INTERVAL_MS = 5000;
 let requestSequence = 0;
 
 function nextRequestId() {
     requestSequence = (requestSequence + 1) % Number.MAX_SAFE_INTEGER;
     return `${Date.now().toString(36)}_${requestSequence.toString(36)}`;
+}
+
+async function lookup(endpoint, value, cursor, requestId, signal) {
+    const result = await fetch(endpoint.content, {
+        method: 'POST',
+        mode: 'same-origin',
+        headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-CSRF-TOKEN': endpoint.dataset.token,
+        },
+        body: JSON.stringify({ requestId, value, cursor }),
+        signal,
+    });
+    if (!result.ok) throw new Error('Suggestions unavailable');
+    const reply = await result.json();
+    if (reply.requestId !== requestId || !Array.isArray(reply.suggestions)) {
+        throw new Error('Invalid completion response');
+    }
+    return reply;
 }
 
 class SuggestionController {
@@ -184,23 +208,10 @@ class SuggestionController {
         this.responseTimer = setTimeout(() => pending.abort(), RESPONSE_TIMEOUT_MS);
 
         try {
-            const result = await fetch(endpoint.content, {
-                method: 'POST',
-                mode: 'same-origin',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Accept': 'application/json',
-                    'X-CSRF-TOKEN': endpoint.dataset.token,
-                },
-                body: JSON.stringify({ requestId: this.requestId, value: this.requestValue, cursor }),
-                signal: pending.signal,
-            });
-            if (!result.ok) throw new Error('Suggestions unavailable');
-            const response = await result.json();
+            const response = await lookup(endpoint, this.requestValue, cursor, this.requestId, pending.signal);
             if (pending !== this.pending) return;
             if (
-                response.requestId !== this.requestId
-                || this.input.value !== this.requestValue
+                this.input.value !== this.requestValue
                 || (this.input.selectionStart ?? this.input.value.length) !== this.requestCursor
             ) {
                 return;
@@ -228,7 +239,7 @@ class SuggestionController {
             this.tabCycles = false;
             this.render();
         } catch {
-            if (pending === this.pending) this.hide();
+            if (pending === this.pending) disconnect();
         } finally {
             if (pending === this.pending) {
                 clearTimeout(this.responseTimer);
@@ -414,29 +425,75 @@ class SuggestionController {
     }
 }
 
-function scan() {
-    const input = document.querySelector('#send-command');
+function disconnect() {
+    probe?.abort();
+    probe = null;
+    controller?.destroy();
+    controller = null;
+    retryAt = Date.now() + HEALTH_INTERVAL_MS;
+}
 
-    if (controller && (!controller.input.isConnected || controller.input !== input)) {
-        controller.destroy();
-        controller = null;
-    }
+// A configured jar can still be waiting for restart or have failed to load.
+// Require a real authenticated Brigadier response before taking over any keys.
+async function checkAvailability() {
+    const endpoint = document.querySelector('meta[name="pelican-command-suggestions"]');
+    const input = target;
+    if (!endpoint || !input || input.disabled || input.readOnly || document.hidden
+        || probe || Date.now() < retryAt || controller?.pending) return;
 
-    if (!controller && input instanceof HTMLInputElement) {
-        controller = new SuggestionController(input);
+    const pending = probe = new AbortController();
+    const timeout = setTimeout(() => pending.abort(), RESPONSE_TIMEOUT_MS);
+    try {
+        await lookup(endpoint, 'ti', 2, nextRequestId(), pending.signal);
+        if (probe !== pending || !input.isConnected) return;
+        if (!controller) {
+            controller = new SuggestionController(input);
+            if (document.activeElement === input) controller.scheduleRequest({ force: true });
+        }
+    } catch {
+        if (probe === pending) disconnect();
+    } finally {
+        clearTimeout(timeout);
+        if (probe === pending) probe = null;
     }
 }
 
+function onFocus() {
+    if (!controller) checkAvailability();
+}
+
+function scan() {
+    const input = document.querySelector('#send-command');
+    const next = input instanceof HTMLInputElement && !input.disabled && !input.readOnly ? input : null;
+    if (target === next) return;
+    target?.removeEventListener('focus', onFocus);
+    disconnect();
+    target = next;
+    retryAt = 0;
+    target?.addEventListener('focus', onFocus);
+    if (target) checkAvailability();
+}
+
+const heartbeat = setInterval(() => {
+    if (controller?.hasVisibleResults() || (!controller && target && document.activeElement === target)) {
+        checkAvailability();
+    }
+}, HEALTH_INTERVAL_MS);
+
 document.addEventListener('livewire:navigated', scan);
 const observer = new MutationObserver(scan);
-observer.observe(document.documentElement, { childList: true, subtree: true });
+observer.observe(document.documentElement, {
+    childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'readonly'],
+});
 
 window.__pelicanCmdSuggestRuntime = {
     destroy() {
+        clearInterval(heartbeat);
         document.removeEventListener('livewire:navigated', scan);
         observer.disconnect();
-        controller?.destroy();
-        controller = null;
+        target?.removeEventListener('focus', onFocus);
+        target = null;
+        disconnect();
     },
 };
 

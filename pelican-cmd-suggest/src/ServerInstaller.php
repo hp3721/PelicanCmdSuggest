@@ -132,10 +132,11 @@ final class ServerInstaller
             }
             $row = $this->settings($server)->first();
             if (!$enabled) {
-                $this->settings($server)->updateOrInsert(['server_id' => $server->id], ['enabled' => false]);
-                if ($server->isInstalled() && !$server->isInConflictState()) {
-                    $this->disable($server, $row->jar ?? null);
+                if ($server->isInstalled() && !$server->isInConflictState()
+                    && !$this->disable($server, $row->jar ?? null)) {
+                    return 'Both active and disabled copies exist. Resolve the duplicate before disabling.';
                 }
+                $this->settings($server)->updateOrInsert(['server_id' => $server->id], ['enabled' => false]);
 
                 return 'Suggestions disabled. Restart to unload the server integration.';
             }
@@ -202,31 +203,41 @@ final class ServerInstaller
             if (!$agent && !collect($files->getDirectory('/'))->contains('name', 'mods')) {
                 $files->createDirectory('mods', '/')->throw();
             }
-            // Only reuse the disabled slot if this plugin managed the same artifact.
-            $temp = $this->settings($server)->value('jar') === $jar
-                ? $jar . '.disabled' : '.pcs-' . bin2hex(random_bytes(8)) . '.tmp';
-            $files->putContent(($agent ? '' : 'mods/') . $temp, file_get_contents(self::JARS . $jar))->throw();
-            $files->renameFiles($directory, [['from' => $temp, 'to' => $jar]])->throw();
+            $parked = $jar . '.disabled';
+            $disabled = collect($files->getDirectory($directory))->firstWhere('name', $parked);
+            if ($disabled) {
+                if (!$disabled['file'] || ($disabled['symlink'] ?? false)
+                    || $this->settings($server)->value('jar') !== $jar) {
+                    return 'A disabled copy already exists. Check the server files before enabling.';
+                }
+                // Re-enable the exact managed file without uploading or replacing it.
+                $from = $parked;
+            } else {
+                $from = '.pcs-' . bin2hex(random_bytes(8)) . '.tmp';
+                $files->putContent(($agent ? '' : 'mods/') . $from, file_get_contents(self::JARS . $jar))->throw();
+            }
+            $files->renameFiles($directory, [['from' => $from, 'to' => $jar]])->throw();
         }
         $this->save($server, $jar);
 
-        return 'Suggestions enabled. Restart a running server to load the integration.';
+        return 'Suggestions enabled. Newly installed jars load on the next start.';
     }
 
-    private function disable(Server $server, ?string $jar): void
+    private function disable(Server $server, ?string $jar): bool
     {
         $files = $this->files->setServer($server);
-        if (collect($files->getDirectory('/'))->contains('name', 'config')) {
-            $files->putContent('config/pelican-cmd-suggest.panel.pub', 'disabled')->throw();
-        }
         if ($jar && isset($this->manifest()[$jar]) && $this->existingJar($server) === $jar) {
             $directory = str_starts_with($jar, self::PREFIX . 'vanilla-') ? '/' : 'mods';
             $parked = $jar . '.disabled';
             if (collect($files->getDirectory($directory))->contains('name', $parked)) {
-                // Never overwrite a pre-existing backup.
-                $parked .= '.' . bin2hex(random_bytes(6));
+                return false;
             }
             $files->renameFiles($directory, [['from' => $jar, 'to' => $parked]])->throw();
         }
+        if (collect($files->getDirectory('/'))->contains('name', 'config')) {
+            $files->putContent('config/pelican-cmd-suggest.panel.pub', 'disabled')->throw();
+        }
+
+        return true;
     }
 }

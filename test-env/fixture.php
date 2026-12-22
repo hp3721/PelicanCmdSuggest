@@ -34,6 +34,18 @@ if ($argv[1] === 'id') {
     echo $server->id;
     exit(0);
 }
+if ($argv[1] === 'restart') {
+    $daemon = app(DaemonServerRepository::class)->setServer($server);
+    $daemon->power('stop');
+    for ($i = 0; $i < 60; ++$i) {
+        if ($daemon->getState() === ContainerStatus::Offline) {
+            $daemon->power('start');
+            exit(0);
+        }
+        sleep(1);
+    }
+    throw new RuntimeException('Timed out restarting the test server');
+}
 if ($argv[1] === 'stop') {
     if ($server) {
         $daemon = app(DaemonServerRepository::class)->setServer($server);
@@ -106,6 +118,17 @@ if (!$daemon->getState()?->isStartingOrRunning()) {
         'name' => 'Minecraft version', 'description' => 'Fixture version', 'default_value' => $version,
         'rules' => ['string'],
     ]);
+    if ($loader === 'fabric') {
+        // Install on a live game that has never loaded the integration this boot.
+        $daemon->sync();
+        $daemon->power('start');
+        for ($i = 0; $i < 180 && $daemon->getState() !== ContainerStatus::Running; ++$i) {
+            sleep(1);
+        }
+        if ($daemon->getState() !== ContainerStatus::Running) {
+            throw new RuntimeException('Unmodified Fabric did not start');
+        }
+    }
     $message = $installer->setEnabled($server, true, $loader === 'vanilla' ? 'vanilla' : null);
     $directory = $loader === 'vanilla' ? '/' : 'mods';
     if (!$installer->enabled($server) || !collect($files->getDirectory($directory))->contains('name', $name)) {
@@ -115,13 +138,26 @@ if (!$daemon->getState()?->isStartingOrRunning()) {
     if (str_contains($config['invocation'], '-javaagent:' . $name) !== ($loader === 'vanilla')) {
         throw new RuntimeException('Unexpected Java agent configuration');
     }
+    $before = collect($files->getDirectory($directory))->firstWhere('name', $name);
     $installer->setEnabled($server, false);
+    $parked = collect($files->getDirectory($directory))->firstWhere('name', $name . '.disabled');
+    if (!$parked || $parked['modified'] !== $before['modified']) {
+        throw new RuntimeException('Disabling did not preserve the jar');
+    }
     if ($installer->enabled($server) || str_contains(app(ServerConfigurationStructureService::class)->handle($server)['invocation'], '-javaagent:')) {
         throw new RuntimeException('Disabling did not remove the integration');
     }
+    // Wings reports modification times to the nearest second.
+    sleep(1);
     $installer->setEnabled($server, true);
+    $active = collect($files->getDirectory($directory))->firstWhere('name', $name);
+    if (!$active || $active['modified'] !== $before['modified']) {
+        throw new RuntimeException('Re-enabling replaced the jar');
+    }
     $daemon->sync();
-    $daemon->power('start');
+    if ($loader !== 'fabric') {
+        $daemon->power('start');
+    }
 }
 // Panel also allows commands during startup, before the game port is ready.
 for ($i = 0; $i < 180; ++$i) {

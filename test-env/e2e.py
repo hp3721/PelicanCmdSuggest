@@ -53,7 +53,7 @@ def run(loader):
             raise RuntimeError(uuid)
         command = 'npm.cmd' if os.name == 'nt' else 'npm'
         subprocess.run([command, 'test'], cwd=HERE, check=True,
-                       env=dict(os.environ, PCS_SERVER=uuid[:8], PCS_SERVER_ID=fixture('id')))
+                       env=dict(os.environ, PCS_SERVER=uuid[:8], PCS_SERVER_ID=fixture('id'), PCS_LOADER=loader))
     finally:
         fixture('stop')
 
