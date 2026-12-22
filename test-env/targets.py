@@ -13,7 +13,7 @@ LOADERS = CONFIG['targets']
 
 def jar_for(mc, loader='fabric'):
     prefix = '' if loader in ('fabric', 'quilt') else loader + '-'
-    if mc not in RELEASES or (prefix and mc not in LOADERS.get(loader, {})):
+    if mc not in RELEASES or (loader not in ('fabric', 'quilt', 'vanilla') and mc not in LOADERS.get(loader, {})):
         raise ValueError(f'Unsupported target {loader} {mc}')
     return MOD / 'build/libs' / f'pelican-cmd-suggest-{prefix}{mc}-{VERSION}.jar'
 
@@ -24,6 +24,8 @@ def jars():
     for loader, releases in LOADERS.items():
         for mc in releases:
             yield jar_for(mc, loader)
+    for mc in RELEASES:
+        yield jar_for(mc, 'vanilla')
 
 
 def ci_targets():
@@ -33,3 +35,5 @@ def ci_targets():
         for mc in releases:
             jar_for(mc, loader)
             yield mc, loader
+    for mc in RELEASES:
+        yield mc, 'vanilla'

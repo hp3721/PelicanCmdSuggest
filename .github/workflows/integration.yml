@@ -39,7 +39,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: distributions
-          path: mc-mod/build/distributions/
+          path: mc-mod/build/distributions/*.zip
           if-no-files-found: error
           retention-days: 1
 

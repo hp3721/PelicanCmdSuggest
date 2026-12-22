@@ -1,12 +1,18 @@
-# Minecraft mod
+# Manual installation
 
-Use the plain version jar for Fabric or compatible Quilt servers. Forge and NeoForge jars include the loader name. Minecraft 1.13.x requires Ornithe Calamus mappings.
+Use one jar matching your Minecraft version. Restart after changes.
 
-Build from the repository root with JDK 25 and Python 3.9+.
+- For **Fabric or Quilt**, put the plain version jar in `mods/`. Minecraft 1.13.x requires Ornithe Calamus mappings.
+- For **Forge or NeoForge**, put the corresponding loader jar in `mods/`.
+- For **vanilla**, put the vanilla agent beside the server jar and add `-javaagent:pelican-cmd-suggest-vanilla-26.2-2.0.0.jar` before `-jar`, using the matching filename.
+
+## Build
+
+From the repository root with JDK 25 and Python 3.9+, run the following commands.
 
 ```sh
 sh mc-mod/gradlew -p mc-mod build
 python3 test-env/package_release.py
 ```
 
-On Windows, use `.\mc-mod\gradlew.bat -p mc-mod build` and `python test-env/package_release.py`. Find jars in `mc-mod/build/libs/` and ZIPs in `mc-mod/build/distributions/`.
+On Windows use `.\mc-mod\gradlew.bat -p mc-mod build` and `python test-env/package_release.py`. Both ZIPs go to `mc-mod/build/distributions/`.

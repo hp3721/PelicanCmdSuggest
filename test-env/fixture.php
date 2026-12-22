@@ -10,6 +10,8 @@ use App\Repositories\Daemon\DaemonFileRepository;
 use App\Repositories\Daemon\DaemonServerRepository;
 use App\Services\Servers\ServerCreationService;
 use Illuminate\Contracts\Console\Kernel;
+use Red\PelicanCmdSuggest\ServerInstaller;
+use App\Services\Servers\ServerConfigurationStructureService;
 
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
@@ -26,6 +28,10 @@ if (in_array($argv[1], ['fingerprint', 'expire'], true)) {
     if ($argv[1] === 'expire') {
         cache()->forget('pelican-cmd-suggest:node:' . $server->node_id);
     }
+    exit(0);
+}
+if ($argv[1] === 'id') {
+    echo $server->id;
     exit(0);
 }
 if ($argv[1] === 'stop') {
@@ -81,7 +87,40 @@ if (!$daemon->getState()?->isStartingOrRunning()) {
     $files->putContent('launcher.jar', file_get_contents('/tmp/launcher.jar'));
     $files->putContent('eula.txt', file_get_contents('/tmp/eula.txt'));
     $files->putContent('server.properties', "server-port=26561\nview-distance=3\nsimulation-distance=3\nlevel-type=minecraft:flat\n");
-    $files->putContent('mods/pelican-cmd-suggest-ci.jar', file_get_contents('/tmp/mod.jar'));
+    // Reuse only the dedicated CI fixture. Remove its previous test artifacts.
+    [$loader, $version, $name] = array_slice($argv, 2);
+    $installer = app(ServerInstaller::class);
+    foreach (['/', 'mods'] as $directory) {
+        if ($directory === 'mods' && !collect($files->getDirectory('/'))->contains('name', 'mods')) {
+            continue;
+        }
+        foreach ($files->getDirectory($directory) as $file) {
+            if ($file['file'] && preg_match('/^pelican-cmd-suggest-(?:ci|(?:vanilla-)?[0-9.-]+)\.jar(?:\.disabled)?$/D', $file['name'])) {
+                $files->deleteFiles($directory, [$file['name']])->throw();
+            }
+        }
+    }
+    // The same disposable server is reused for different loaders. Clear its previous selection.
+    \Illuminate\Support\Facades\DB::table('pelican_cmd_suggest')->where('server_id', $server->id)->delete();
+    $server->egg->variables()->updateOrCreate(['env_variable' => 'MINECRAFT_VERSION'], [
+        'name' => 'Minecraft version', 'description' => 'Fixture version', 'default_value' => $version,
+        'rules' => ['string'],
+    ]);
+    $message = $installer->setEnabled($server, true, $loader === 'vanilla' ? 'vanilla' : null);
+    $directory = $loader === 'vanilla' ? '/' : 'mods';
+    if (!$installer->enabled($server) || !collect($files->getDirectory($directory))->contains('name', $name)) {
+        throw new RuntimeException('Missing managed jar. ' . $message);
+    }
+    $config = app(ServerConfigurationStructureService::class)->handle($server);
+    if (str_contains($config['invocation'], '-javaagent:' . $name) !== ($loader === 'vanilla')) {
+        throw new RuntimeException('Unexpected Java agent configuration');
+    }
+    $installer->setEnabled($server, false);
+    if ($installer->enabled($server) || str_contains(app(ServerConfigurationStructureService::class)->handle($server)['invocation'], '-javaagent:')) {
+        throw new RuntimeException('Disabling did not remove the integration');
+    }
+    $installer->setEnabled($server, true);
+    $daemon->sync();
     $daemon->power('start');
 }
 // Panel also allows commands during startup, before the game port is ready.

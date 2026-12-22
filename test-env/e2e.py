@@ -5,7 +5,7 @@ import re
 import subprocess
 import tempfile
 
-from smoke import download, fabric_url
+from smoke import download, download_server, fabric_url
 from targets import CONFIG, jar_for
 
 HERE = Path(__file__).resolve().parent
@@ -19,17 +19,21 @@ def docker(*args):
     return result.stdout.strip()
 
 
-def main():
+def run(loader):
     version = CONFIG['console']
-    jar = jar_for(version)
+    jar = jar_for(version, loader)
     if os.environ.get('MINECRAFT_EULA') != 'true':
         raise SystemExit('Set MINECRAFT_EULA=true only if you accept the Minecraft EULA.')
 
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp)
         (folder / 'eula.txt').write_text('eula=true\n')
-        download(fabric_url(version), folder / 'launcher.jar')
-        for src, name in [(HERE / 'fixture.php', 'fixture.php'), (jar, 'mod.jar'),
+        if loader == 'vanilla':
+            download_server(version, folder)
+            (folder / 'server.jar').rename(folder / 'launcher.jar')
+        else:
+            download(fabric_url(version), folder / 'launcher.jar')
+        for src, name in [(HERE / 'fixture.php', 'fixture.php'),
                           (folder / 'eula.txt', 'eula.txt'), (folder / 'launcher.jar', 'launcher.jar')]:
             docker('cp', src, f'{PANEL}:/tmp/{name}')
 
@@ -39,7 +43,7 @@ def main():
         'network', 'inspect', 'pelican_nw', '--format', '{{(index .IPAM.Config 0).Gateway}}')
 
     def fixture(action):
-        return docker('exec', PANEL, 'php', '/tmp/fixture.php', action)
+        return docker('exec', PANEL, 'php', '/tmp/fixture.php', action, loader, version, jar.name)
 
     # Always install the current jar, including on repeated local runs.
     fixture('stop')
@@ -49,10 +53,11 @@ def main():
             raise RuntimeError(uuid)
         command = 'npm.cmd' if os.name == 'nt' else 'npm'
         subprocess.run([command, 'test'], cwd=HERE, check=True,
-                       env=dict(os.environ, PCS_SERVER=uuid[:8]))
+                       env=dict(os.environ, PCS_SERVER=uuid[:8], PCS_SERVER_ID=fixture('id')))
     finally:
         fixture('stop')
 
 
 if __name__ == '__main__':
-    main()
+    run('vanilla')
+    run('fabric')

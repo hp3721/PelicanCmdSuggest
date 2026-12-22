@@ -17,6 +17,7 @@ final class SuggestionController
         $server = Filament::getTenant();
         abort_unless($server instanceof Server && user()?->can(SubuserPermission::ControlConsole, $server), 403);
         abort_unless(in_array('minecraft', $server->egg?->tags ?? [], true), 404);
+        abort_unless(app(ServerInstaller::class)->enabled($server), 404);
         abort_if($server->isInConflictState() || !$server->retrieveStatus()->isStartingOrRunning(), 409);
 
         // Read the original body because TrimStrings removes significant spaces.

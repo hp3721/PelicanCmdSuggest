@@ -10,6 +10,9 @@ import java.util.logging.Logger;
 public final class PelicanCmdSuggestMod {
     static final Logger LOGGER = Logger.getLogger("pelicancmdsuggest");
     private static volatile Object server;
+    static java.util.Properties vanilla;
+    static final java.util.Map<Object, CommandDispatcher<Object>> captured =
+        java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
 
     public static synchronized void attach(Object instance) {
         if (server == null) ServerKeys.start();
@@ -33,33 +36,43 @@ public final class PelicanCmdSuggestMod {
         Runnable task = () -> {
             if (!active.getAsBoolean()) return;
             try {
-                //? if mcp {
-                /*Object source = instance.getClass().getMethod("func_195573_aM").invoke(instance);
-                Object commands = instance.getClass().getMethod("func_195571_aL").invoke(instance);
-                *///?} else if named {
-                Object source = lookup(instance, "createCommandSourceStack", "m_129893_");
-                Object commands = lookup(instance, "getCommands", "m_129892_");
-                //?} else if >=1.14 {
-                /*Object source = instance.getClass().getMethod("method_3739").invoke(instance);
-                Object commands = instance.getClass().getMethod("method_3734").invoke(instance);
-                *///?} else {
-                /*Object source = instance.getClass().getMethod("m_19411233").invoke(instance);
-                Object commands = instance.getClass().getMethod("m_27636421").invoke(instance);
-                *///?}
-                //? if >=26.4 {
-                CommandDispatcher<Object> tree = ((DispatcherAccess) commands).pelican$getDispatcher();
-                //?} else {
-                /*//? if mcp {
-                /^String getter = "func_197054_a";
-                ^///?} else if named {
-                String getter = "getDispatcher";
-                //?} else if >=1.14 {
-                /^String getter = "method_9235";
-                ^///?} else {
-                /^String getter = "m_64635145";
-                ^///?}
-                CommandDispatcher<Object> tree = (CommandDispatcher<Object>) lookup(commands, getter, "m_82094_");
-                *///?}
+                Object source;
+                CommandDispatcher<Object> tree;
+                if (vanilla != null) {
+                    source = instance.getClass().getMethod(vanilla.getProperty("source")).invoke(instance);
+                    Object commands = instance.getClass().getMethod(vanilla.getProperty("tree")).invoke(instance);
+                    tree = Boolean.parseBoolean(vanilla.getProperty("commands"))
+                        ? captured.get(commands)
+                        : (CommandDispatcher<Object>) commands.getClass().getMethod(vanilla.getProperty("dispatcher")).invoke(commands);
+                } else {
+                    //? if mcp {
+                    /*source = instance.getClass().getMethod("func_195573_aM").invoke(instance);
+                    Object commands = instance.getClass().getMethod("func_195571_aL").invoke(instance);
+                    *///?} else if named {
+                    source = lookup(instance, "createCommandSourceStack", "m_129893_");
+                    Object commands = lookup(instance, "getCommands", "m_129892_");
+                    //?} else if >=1.14 {
+                    /*source = instance.getClass().getMethod("method_3739").invoke(instance);
+                    Object commands = instance.getClass().getMethod("method_3734").invoke(instance);
+                    *///?} else {
+                    /*source = instance.getClass().getMethod("m_19411233").invoke(instance);
+                    Object commands = instance.getClass().getMethod("m_27636421").invoke(instance);
+                    *///?}
+                    //? if >=26.4 {
+                    tree = ((DispatcherAccess) commands).pelican$getDispatcher();
+                    //?} else {
+                    /*//? if mcp {
+                    /^String getter = "func_197054_a";
+                    ^///?} else if named {
+                    String getter = "getDispatcher";
+                    //?} else if >=1.14 {
+                    /^String getter = "method_9235";
+                    ^///?} else {
+                    /^String getter = "m_64635145";
+                    ^///?}
+                    tree = (CommandDispatcher<Object>) lookup(commands, getter, "m_82094_");
+                    *///?}
+                }
                 CommandSuggestionService.request(tree, source, request, reply, fail);
             } catch (Exception | StackOverflowError e) {
                 LOGGER.fine(e.toString());
@@ -69,7 +82,7 @@ public final class PelicanCmdSuggestMod {
         //? if >=1.14 {
         ((Executor) instance).execute(task);
         //?} else {
-        /*instance.getClass().getMethod("m_78135006", Runnable.class).invoke(instance, task);
+        /*instance.getClass().getMethod(vanilla == null ? "m_78135006" : vanilla.getProperty("execute"), Runnable.class).invoke(instance, task);
         *///?}
     }
 }

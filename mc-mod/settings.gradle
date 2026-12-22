@@ -12,6 +12,7 @@ rootProject.name = 'pelican-cmd-suggest'
 def releases = file('releases.txt').readLines()
 def loaders = new groovy.json.JsonSlurper().parse(file('loaders.json')).targets
 gradle.ext.forgeVersions = loaders.forge
+gradle.ext.vanillaNames = new groovy.json.JsonSlurper().parse(file('vanilla.json'))
 stonecutter.create(rootProject) {
     releases.each { version(it) }
     loaders.each { loader, targets ->

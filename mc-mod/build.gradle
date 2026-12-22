@@ -69,3 +69,43 @@ jar {
     archiveFileName = "${archive_base_name}-${project.name}-${version}.jar"
     destinationDirectory = rootProject.layout.buildDirectory.dir('libs')
 }
+
+// A separate premain artifact uses the same Stonecutter-generated Brigadier and TCP code.
+if (loader == 'fabric') {
+    sourceSets {
+        agent {
+            compileClasspath += sourceSets.main.output + configurations.compileClasspath
+        }
+    }
+    dependencies {
+        agentImplementation 'org.ow2.asm:asm:9.9.1'
+    }
+    def bindings = stonecutter.eval(mc, '>=26.1') ? [
+        connection: 'net/minecraft/network/Connection', source: 'createCommandSourceStack',
+        tree: 'getCommands', dispatcher: 'getDispatcher'
+    ] : gradle.ext.vanillaNames[mc]
+    if (!bindings) throw new GradleException("Missing vanilla mappings for $mc")
+    def config = layout.buildDirectory.file('generated/agent/vanilla.properties')
+    def generateBindings = tasks.register('vanillaBindings') {
+        inputs.properties(bindings)
+        inputs.property('mc', mc)
+        outputs.file(config)
+        doLast {
+            def values = bindings + [commands: stonecutter.eval(mc, '>=26.4')]
+            config.get().asFile.text = values.collect { k, v -> "$k=$v" }.join('\n') + '\n'
+        }
+    }
+    def vanillaJar = tasks.register('vanillaJar', Jar) {
+        dependsOn generateBindings
+        archiveFileName = "${archive_base_name}-vanilla-${mc}-${project.version}.jar"
+        destinationDirectory = rootProject.layout.buildDirectory.dir('libs')
+        manifest.attributes('Premain-Class': 'dev.pelicancmdsuggest.agent.VanillaAgent',
+            'Minecraft-Version': mc, 'Implementation-Version': project.version)
+        from(config)
+        from(sourceSets.main.output.classesDirs) { exclude '**/mixin/**' }
+        from(sourceSets.agent.output)
+        from({ configurations.agentRuntimeClasspath.collect { zipTree(it) } }) { include 'org/objectweb/asm/**' }
+        from(rootProject.file('ASM-LICENSE.txt'))
+    }
+    assemble.dependsOn vanillaJar
+}

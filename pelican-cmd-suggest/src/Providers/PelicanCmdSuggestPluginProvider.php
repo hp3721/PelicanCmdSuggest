@@ -4,7 +4,12 @@ namespace Red\PelicanCmdSuggest\Providers;
 
 use App\Enums\SubuserPermission;
 use App\Models\Server;
-use App\Repositories\Daemon\DaemonFileRepository;
+use App\Events\Server\Installed;
+use App\Services\Servers\ServerConfigurationStructureService;
+use Illuminate\Support\Facades\Event;
+use Red\PelicanCmdSuggest\AdminControls;
+use Red\PelicanCmdSuggest\ServerInstaller;
+use Red\PelicanCmdSuggest\VanillaStartup;
 use Filament\Facades\Filament;
 use Filament\Support\Facades\FilamentView;
 use Filament\View\PanelsRenderHook;
@@ -15,6 +20,10 @@ class PelicanCmdSuggestPluginProvider extends ServiceProvider
 {
     public function boot(): void
     {
+        AdminControls::boot();
+        Event::listen(Installed::class, [ServerInstaller::class, 'installed']);
+        $this->app->bind(ServerConfigurationStructureService::class, VanillaStartup::class);
+
         FilamentView::registerRenderHook(
             PanelsRenderHook::SCRIPTS_BEFORE,
             fn (): string => $this->supportsCurrentServer()
@@ -37,20 +46,9 @@ class PelicanCmdSuggestPluginProvider extends ServiceProvider
         }
 
         try {
-            $files = app(DaemonFileRepository::class)
-                ->setServer($server)
-                ->getDirectory('mods');
+            return app(ServerInstaller::class)->enabled($server);
         } catch (Throwable) {
             return false;
         }
-
-        return collect($files)->contains(function (mixed $file): bool {
-            $name = is_array($file) ? ($file['name'] ?? null) : null;
-
-            return is_array($file)
-                && ($file['file'] ?? false) === true
-                && is_string($name)
-                && preg_match('/^pelican-cmd-suggest(?:[-_].*)?\.jar$/i', $name) === 1;
-        });
     }
 }

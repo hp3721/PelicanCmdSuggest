@@ -1,5 +1,6 @@
 """Start one real Minecraft server in isolation and exercise the Panel's PHP client."""
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -38,7 +39,24 @@ def download(url, dest=None):
         return json.loads(subprocess.check_output(cmd))
 
 
+def download_server(version, folder):
+    manifest = download('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json')
+    info = download(next(v['url'] for v in manifest['versions'] if v['id'] == version))
+    server = info['downloads']['server']
+    path = folder / 'server.jar'
+    download(server['url'], path)
+    with path.open('rb') as stream:
+        digest = hashlib.sha1()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            digest.update(chunk)
+    if digest.hexdigest() != server['sha1']:
+        raise ValueError(f'Minecraft {version} server download checksum mismatch')
+
+
 def launcher(version, folder, loader, java):
+    if loader == 'vanilla':
+        download_server(version, folder)
+        return [f'-javaagent:./{jar_for(version, loader).name}', '-jar', 'server.jar']
     if loader == 'quilt':
         installer = CONFIG['quiltInstaller']
         download('https://maven.quiltmc.org/repository/release/org/quiltmc/quilt-installer/'
@@ -71,9 +89,7 @@ def launcher(version, folder, loader, java):
         download(library['url'] + path, folder / (name + '.jar'))
     download('https://maven.ornithemc.net/releases/net/ornithemc/calamus-intermediary-gen2/'
              f'{version}/calamus-intermediary-gen2-{version}-v2.jar', folder / 'calamus.jar')
-    manifest = download('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json')
-    info = download(next(v['url'] for v in manifest['versions'] if v['id'] == version))
-    download(info['downloads']['server']['url'], folder / 'server.jar')
+    download_server(version, folder)
     return ['-cp', '*', profile['mainClass']]
 
 
@@ -104,8 +120,9 @@ def wait_for_status(port):
 
 def check(version, folder, loader='fabric'):
     jar = jar_for(version, loader)
-    (folder / 'mods').mkdir(exist_ok=True)
-    shutil.copy(jar, folder / 'mods')
+    destination = folder if loader == 'vanilla' else folder / 'mods'
+    destination.mkdir(exist_ok=True)
+    shutil.copy(jar, destination)
     (folder / 'eula.txt').write_text('eula=true\n')
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
@@ -185,10 +202,10 @@ def check_all(targets):
 
 if __name__ == '__main__':
     if len(sys.argv) not in (2, 3):
-        raise SystemExit('Usage: smoke.py VERSION [LOADER] | --matrix | --ci | --all')
+        raise SystemExit('Usage: smoke.py VERSION [LOADER] | --matrix | --ci | --all | --vanilla')
     version = sys.argv[1]
     loader = sys.argv[2] if len(sys.argv) > 2 else 'fabric'
-    if loader not in ('fabric', 'quilt') and version not in LOADERS.get(loader, {}):
+    if loader not in ('fabric', 'quilt', 'vanilla') and version not in LOADERS.get(loader, {}):
         raise SystemExit('Unsupported loader and release')
     if version in ('--matrix', '--github-output'):
         rows = [{'mc': mc, 'java': java_version(mc), 'loader': name} for mc, name in ci_targets()]
@@ -197,8 +214,9 @@ if __name__ == '__main__':
                 print('matrix=' + json.dumps({'include': rows}), file=output)
         else:
             print(json.dumps(rows))
-    elif version in ('--all', '--ci') and os.getenv('MINECRAFT_EULA') == 'true':
-        check_all(list(ci_targets()) if version == '--ci' else [(mc, 'fabric') for mc in RELEASES])
+    elif version in ('--all', '--vanilla', '--ci') and os.getenv('MINECRAFT_EULA') == 'true':
+        batch_loader = 'vanilla' if version == '--vanilla' else 'fabric'
+        check_all(list(ci_targets()) if version == '--ci' else [(mc, batch_loader) for mc in RELEASES])
     elif version not in RELEASES or os.getenv('MINECRAFT_EULA') != 'true':
         raise SystemExit('Choose a release and set MINECRAFT_EULA=true only if you accept the Minecraft EULA.')
     else:

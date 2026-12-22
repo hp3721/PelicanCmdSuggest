@@ -13,4 +13,4 @@ python3 test-env/stack.py down --ci
 
 Omit `--ci` on startup and shutdown for the local Panel at <http://localhost:8088>. Shutdown preserves volumes unless you add `--delete-data`.
 
-For the 65-server matrix, run `python3 test-env/smoke.py --ci` with curl, PHP OpenSSL and `JAVA8_HOME`, `JAVA17_HOME`, `JAVA21_HOME` and `JAVA25_HOME` set.
+For the 118-server matrix, run `python3 test-env/smoke.py --ci` with curl, PHP OpenSSL and `JAVA8_HOME`, `JAVA17_HOME`, `JAVA21_HOME` and `JAVA25_HOME` set.

@@ -99,4 +99,16 @@ test('Wings console and live Brigadier completion', async ({ page }) => {
     await input.press('ArrowDown');
     await expect(input).toHaveValue('');
     expect(commands).toEqual(['list']);
+    // The admin switch changes only this server and never sends a console command.
+    await page.goto(`http://localhost:8088/admin/servers/${process.env.PCS_SERVER_ID}`);
+    for (const on of [true, false]) {
+        await page.getByText('Command suggestions', { exact: true }).first().click();
+        const toggle = page.getByRole('switch', { name: 'Enable console command suggestions' });
+        await expect(toggle).toHaveAttribute('aria-checked', String(on));
+        await toggle.click();
+        await expect(toggle).toHaveAttribute('aria-checked', String(!on));
+        await page.getByRole('button', { name: 'Submit', exact: true }).click();
+        await expect(toggle).toBeHidden();
+        await expect(page.getByText(on ? /Suggestions disabled/ : /Suggestions enabled/).first()).toBeVisible();
+    }
 });
